@@ -34,6 +34,7 @@
           <div class="btn-row">
             <button class="btn btn-primary" onclick="go('chat')">开始 AI 演习</button>
             <button class="btn btn-white" onclick="go('mail')">练一封邮件</button>
+            <button class="btn btn-soft" onclick="go('listen');startDailyListen()">♫ 磨耳朵</button>
           </div>
         </div>
         <div class="hero-art"><svg viewBox="0 0 100 100" width="100%" fill="none"><rect x="10" y="18" width="80" height="66" rx="16" fill="#fff" stroke="#F5C9DF" stroke-width="1.5"/><rect x="20" y="30" width="60" height="10" rx="5" fill="#FCE7F3"/><circle cx="32" cy="35" r="2.5" fill="#F472B6"/><circle cx="40" cy="35" r="2.5" fill="#F6C96B"/><rect x="20" y="48" width="28" height="26" rx="8" fill="#F3EEFF"/><path d="M34 55c-4 0-6 2-6 6v8h12v-8c0-4-2-6-6-6z" fill="#B9A7F5"/><rect x="55" y="49" width="26" height="20" rx="6" fill="#FCE7F3"/><path d="M60 56h16M60 62h10" stroke="#F472B6" stroke-width="2" stroke-linecap="round"/><circle cx="84" cy="18" r="10" fill="#FFE1EE" stroke="#F5C9DF"/><path d="M80 18l3 3 5-5" stroke="#F472B6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
@@ -86,6 +87,14 @@
       <div class="card" style="padding:12px 14px" id="miniReview"></div>
     </section>
 
+    <!-- 听力 -->
+    <section class="view" id="v-listen">
+      <div class="sec" style="margin-top:2px"><h3><span class="heart">♥</span> 磨耳朵 · 听力材料</h3><small id="listenStat">30 段对话 · 12 篇短文 · 16 篇阶梯文章 · 150 语块</small></div>
+      <div class="card" id="listenPlayer"></div>
+      <div class="scene-row" id="listenTabs"></div>
+      <div id="listenList"></div>
+    </section>
+
     <!-- 邮件 -->
     <section class="view" id="v-mail">
       <div class="sec" style="margin-top:2px"><h3><span class="heart">♥</span> 和 AI 聊一封英文邮件</h3><small>不发给真人</small></div>
@@ -96,9 +105,20 @@
         <div class="btn-row"><button class="btn btn-primary btn-sm" onclick="upgradeDraft()">让小桃升级成 3 档英文</button><button class="btn btn-white btn-sm" onclick="readDraft()">读给我听</button></div>
         <div id="tierArea" style="margin-top:12px"><div class="empty">点升级，得到「能懂 / 自然 / 地道」三档表达</div></div>
       </div>
+      <div class="card" style="padding:14px 15px;margin-bottom:12px">
+        <div style="font-size:12px;font-weight:700;margin-bottom:7px">2. 自己动手写英文 · 小桃只看 1 处</div>
+        <div class="write-task" id="writeTask"></div>
+        <textarea class="draft" id="writeInput" placeholder="用你自己的英文写一句，写错也没关系…"></textarea>
+        <div class="btn-row">
+          <button class="btn btn-primary btn-sm" onclick="checkWriting()">🔍 让小桃看 1 处</button>
+          <button class="btn btn-white btn-sm" onclick="showWriteStarter()">✎ 给个开头</button>
+          <button class="btn btn-white btn-sm" onclick="readWriting()">♫ 读我写的</button>
+        </div>
+        <div id="writeFeedback" style="margin-top:12px"><div class="empty">先自己写，再让小桃挑 1 处最值得改的地方 ♥</div></div>
+      </div>
       <div class="card" style="padding:14px 15px">
-        <div style="font-size:12px;font-weight:700;margin-bottom:10px">2. 挑一档「发给 AI」，看它怎么回信</div>
-        <div id="mailThread"><div class="empty">还没发信哦～ 左边挑一档试试</div></div>
+        <div style="font-size:12px;font-weight:700;margin-bottom:10px">3. 挑一档「发给 AI」，看它怎么回信</div>
+        <div id="mailThread"><div class="empty">还没发信哦～ 可以选下面一档，也可以发自己写对的句子</div></div>
         <div id="mailReply" style="display:none">
           <div class="rescue-row" id="mailQuick"></div>
           <div class="inrow"><input id="mailReplyInput" placeholder="回 AI 一句英文…" onkeydown="if(event.key==='Enter')sendMailReply()"><button class="send" onclick="sendMailReply()">➤</button></div>
@@ -151,6 +171,7 @@
   <nav class="tabbar" id="tabbar">
     <button class="tab active" data-v="today"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l1.9 5.8H20l-4.9 3.6 1.9 5.8L12 14.6 7 18.2l1.9-5.8L4 8.8h6.1z"/></svg>今日</button>
     <button class="tab" data-v="chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 11.5a8.5 8.5 0 0 1-12.5 7.5L3 21l1.9-5.5A8.5 8.5 0 1 1 21 11.5z"/></svg>演习</button>
+    <button class="tab" data-v="listen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="6" rx="2"/><rect x="17" y="14" width="4" height="6" rx="2"/></svg>听力</button>
     <button class="tab" data-v="mail"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>邮件</button>
     <button class="tab" data-v="map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14"/><path d="M8 10h8M8 14h5"/></svg>能力</button>
     <button class="tab" data-v="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg>我的</button>

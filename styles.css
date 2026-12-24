@@ -196,3 +196,23 @@ textarea.draft{width:100%;min-height:80px;padding:11px 12px;border:1px solid var
 .footer{text-align:center;font-size:11px;color:#D92D20;font-weight:700;padding:18px 0 6px}
 .empty{text-align:center;color:var(--muted);font-size:12px;padding:22px 10px}
 a{color:var(--pink2)}
+
+/* 输出复盘：我说的 vs 更自然 */
+.compare{padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--soft);margin-bottom:9px}
+.compare .mine{font-size:12px;color:var(--ink);line-height:1.5}
+.compare .better{font-size:12px;color:var(--pink2);font-weight:700;margin-top:6px;padding-top:6px;border-top:1px dashed var(--line);line-height:1.5}
+.compare .lbl{font-size:10px;color:var(--muted);font-weight:700;margin-right:5px}
+.compare .btn-row{margin-top:7px}
+.recall-hint{font-size:11px;color:var(--muted);line-height:1.6;margin:6px 0 10px}
+
+/* 真正练写：自己写 → 只改 1 处 → 再写一遍 */
+.write-task{font-size:12px;line-height:1.6;color:var(--ink);background:var(--pink-pale);border-radius:12px;padding:9px 11px;margin-bottom:9px}
+.write-task b{color:var(--pink2);font-size:11px;display:block;margin-bottom:3px}
+.write-fb{border:1px solid var(--line);border-radius:14px;background:var(--soft);padding:11px 12px}
+.write-fb .ok{font-size:12px;color:#2E9E6B;font-weight:700;line-height:1.5}
+.write-fb .issue{font-size:12px;color:var(--ink);line-height:1.6;margin-top:8px;padding:8px 10px;background:#FFF3E8;border-radius:10px}
+.write-fb .issue b{color:#D97706}
+.write-fb .polish{font-size:13px;color:var(--pink2);font-weight:700;line-height:1.6;margin-top:8px;padding:8px 10px;background:#fff;border:1px dashed var(--pink);border-radius:10px}
+.write-fb .polish small{display:block;color:var(--muted);font-weight:400;font-size:10px;margin-bottom:3px}
+.write-fb .starter{font-size:12px;color:var(--pink2);font-weight:700;margin-top:8px}
+.write-fb .btn-row{margin-top:9px}

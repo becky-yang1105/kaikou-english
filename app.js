@@ -3,7 +3,7 @@ const KEY='kaikou_v1';
 const todayStr=()=>{const d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();};
 let S=load();
 function load(){
-  let s={date:todayStr(),doneScenarios:[],abilities:['开口说第一句英文','点一杯咖啡','餐厅点餐买单','发一条英文消息','用救命句活下来'],saved:[],myWords:[],srs:{},doneSteps:[],days:12,voiceMode:'cloud',chosenVoice:'',voiceLang:'en-US',topic:0,reviewed:0,pendingPhrase:''};
+  let s={date:todayStr(),doneScenarios:[],abilities:['开口说第一句英文','点一杯咖啡','餐厅点餐买单','发一条英文消息','用救命句活下来'],saved:[],myWords:[],srs:{},doneSteps:[],spokenTotal:0,days:12,voiceMode:'cloud',chosenVoice:'',voiceLang:'en-US',topic:0,reviewed:0,pendingPhrase:''};
   try{const r=JSON.parse(localStorage.getItem(KEY)||'null');if(r)s=Object.assign(s,r);}catch(e){}
   if(s.date!==todayStr()){s.date=todayStr();s.doneSteps=[];s.reviewed=0;}
   return s;
@@ -85,11 +85,17 @@ function speakLocal(clean,rate){
   try{
     window.speechSynthesis.cancel();
     const u=makeUtterance(clean,rate);
-    let started=false;
+    let started=false,finished=false,retried=false;
+    const done=()=>{if(finished)return;finished=true;notifySpeakDone();};
     u.onstart=()=>{started=true;};
-    u.onend=()=>{notifySpeakDone();};
+    u.onend=done;u.onerror=done;
     window.speechSynthesis.speak(u);
-    setTimeout(()=>{if(!started&&!window.speechSynthesis.speaking){try{const u2=makeUtterance(clean,rate);u2.onend=()=>{notifySpeakDone();};window.speechSynthesis.speak(u2);}catch(e){}}},350);
+    setTimeout(()=>{
+      if(finished||started||retried)return;
+      if(window.speechSynthesis.speaking||window.speechSynthesis.pending)return;
+      retried=true;
+      try{const u2=makeUtterance(clean,rate);u2.onend=done;u2.onerror=done;window.speechSynthesis.speak(u2);}catch(e){}
+    },900);
   }catch(e){toast('朗读启动失败，点右上角「♫ 音色」检查一下');}
 }
 function speak(text,rate=0.92){
@@ -424,7 +430,7 @@ function todayChunks(){
   return [...new Set(idx)].slice(0,5);
 }
 const STEPS=[
-  {name:'今日任务',what:'今天只练一个真实场景，不用自己挑、不用做计划。',out:'一个今天真会用到的场景',act:'去和 AI 演一遍',fn:()=>go('chat')},
+  {name:'今日任务',what:'今天只练一个真实场景，不用自己挑、不用做计划。',out:'一个今天真会用到的场景',act:'去和 AI 演一遍',fn:()=>{go('chat');startScene(todayScenario().id,false);}},
   {name:'预装弹药',what:'只给 5 个语块，先听慢速再听常速，跟读三遍。只纠正影响听懂的音。',out:'5 句能直接开口的话',act:'依次听 5 句',fn:()=>{queueIdx=0;speakQueue(todayChunks().map(i=>D.chunks[i][0]));}},
   {name:'AI 角色演习',what:'小桃扮演真实对手，全语音聊天。卡住就点「救命句」，对话不中断、不弹纠错。',out:'一次完整办成事的对话',act:'开始角色演习',fn:()=>{go('chat');startScene(todayScenario().id,false);}},
   {name:'和 AI 聊邮件',what:'不用真的发给同事。先用中文说要什么，小桃给三档英文，选一档「发给 AI」再聊两轮。',out:'一封练完的英文邮件',act:'去练一封邮件',fn:()=>go('mail')},
@@ -448,13 +454,205 @@ function renderToday(){
 }
 renderToday();
 
+
+/* ============ 意图接话引擎：小桃真的在听 ============ */
+const NOUNS=['coffee','latte','tea','water','menu','bill','table','room','key','passport','towel','wifi','breakfast','taxi','train','flight','ticket','bag','luggage','map','gate','meeting','email','file','plan','draft','report','data','update','sandwich','salad','noodles'];
+let freeMode=false;
+let chatCtx={thing:'',time:'',num:'',lastIntent:'',turn:0,topic:0,used:{}};
+function extractSlots(text){
+  const low=' '+text.toLowerCase()+' ';
+  let fresh=false;
+  const tm=low.match(/\b(\d{1,2})\s*to\s*(\d{1,2})\b/)||low.match(/\b(\d{1,2}:\d{2})\b/)||low.match(/\b(\d{1,2})\s*(?:am|pm)\b/)||low.match(/\bat\s+(\d{1,2})\b/);
+  if(tm){const t=(tm[2]?tm[1]+' to '+tm[2]:tm[1]).replace(':',' ');if(t!==chatCtx.time){chatCtx.time=t;fresh=true;}}
+  const nm=low.match(/\b(\d{1,4})\b/);
+  if(nm){const n=numWords(nm[1]);if(n!==chatCtx.num){chatCtx.num=n;fresh=true;}}
+  const found=NOUNS.find(n=>low.includes(n));
+  if(found&&found!==chatCtx.thing){chatCtx.thing=found;fresh=true;}
+  const pm=text.match(/(?:i'd like|i would like|i want|can i have|could i have|could i get|please give me|i need)\s+([a-z ,'-]{2,28})/i);
+  if(pm){const ph=pm[1].replace(/\s*(please|thanks|thank you|at|around|for|on|in|to|tomorrow|today)\b.*$/i,'').trim();if(ph.length>1&&ph!==chatCtx.thing){chatCtx.thing=ph;fresh=true;}}
+  return fresh;
+}
+function detectIntent(text){
+  const low=' '+text.toLowerCase().replace(/[’']/g,"'").replace(/[.,!?;:]/g,' ')+' ';
+  let best={id:'fallback',score:0},generic={id:'fallback',score:0};
+  (D.intents||[]).forEach(it=>{
+    let sc=0;
+    it.k.forEach(k=>{if(low.includes(k))sc+=k.length*2+1;});
+    if(sc>best.score&&it.id!=='fallback'&&it.id!=='question')best={id:it.id,score:sc};
+    if(it.id==='question'&&sc>generic.score)generic={id:'question',score:sc};
+  });
+  if(best.id==='fallback')return generic.id;
+  return best.id;
+}
+function pickReply(intent){
+  const list=D.intents||[];
+  const it=list.find(x=>x.id===intent)||list[list.length-1];
+  const used=chatCtx.used[intent]||0;
+  const r=it.r[used%it.r.length];
+  chatCtx.used[intent]=used+1;
+  return r;
+}
+function fillSlots(en,zh){
+  const thing=chatCtx.thing||'that';
+  const time=chatCtx.time?normalize(chatCtx.time):'three pm';
+  const num=chatCtx.num||'twenty';
+  return [en.replace(/\{thing\}/g,thing).replace(/\{time\}/g,time).replace(/\{num\}/g,num),
+          zh.replace(/\{thing\}/g,thing).replace(/\{time\}/g,chatCtx.time||'三点').replace(/\{num\}/g,chatCtx.num||'二十')];
+}
+function replyTo(text){
+  const fresh=extractSlots(text);
+  const intent=detectIntent(text);
+  const pair=fillSlots(...pickReply(intent));
+  let en=pair[0],zh=pair[1];
+  chatCtx.lastIntent=intent;chatCtx.turn++;
+  if(fresh&&chatCtx.thing&&!en.includes(chatCtx.thing)){
+    en+=' So, '+chatCtx.thing+' — did I get that right?';
+    zh+=' 我记的是「'+chatCtx.thing+'」，对吗？';
+  }
+  return {en,zh,intent};
+}
+
+/* ============ 场景感知接话：接得住，但不脱离角色与业务 ============ */
+const BACKCHANNEL_RE=/^(yes|yeah|yep|sure|ok|okay|great|perfect|alright|no|nope|thanks|thank you|sorry|please|really|me too|same|hi|hello|hey)$/i;
+const STOP_WORDS=new Set(['the','a','an','is','are','to','for','of','in','on','at','it','this','that','i','you','we','my','your','me','please','thank','thanks','have','has','do','does','can','could','would','will','be','and','or','not','with','some','any','yes','no','ok','okay','hi','hello','good','morning','evening','afternoon','here','go','get','one','two','now','about','from','so','just','very','much','all','right','how','what','where','when','which','who','there','their','they','them','she','he','his','her','our','us','am','was','were','been','but','if','out','up','down']);
+function cleanWords(t){
+  return (normalize(t||'').toLowerCase().match(/[a-z']{3,}/g)||[]).filter(w=>!STOP_WORDS.has(w)).map(w=>w.replace(/'s$/,''));
+}
+function sceneVocab(sc){
+  let txt=sc.turns.map(t=>t[0]+' '+t[2]).join(' ')+' '+sc.natural.join(' ');
+  (sc.altPaths||[]).forEach(p=>p.lines.forEach(l=>{txt+=' '+l[0]+' '+l[1];}));
+  return new Set(cleanWords(txt));
+}
+function sceneMatch(sc,val){
+  const v=sceneVocab(sc),ws=cleanWords(val);
+  let hit=0;
+  for(const w of ws){
+    if(v.has(w)||v.has(w.replace(/s$/,''))||v.has(w.replace(/ing$/,''))||v.has(w.replace(/ed$/,'')))hit++;
+    else if(w.length>5){for(const x of v){if(x.length>5&&x.slice(0,5)===w.slice(0,5)){hit++;break;}}}
+  }
+  return hit;
+}
+function closingTurn(sc){
+  const focus=(D.sceneFocus||{})[sc.id]||{en:'this',zh:'当前事项'};
+  return ['That is everything for your '+focus.en+'. Is there anything else I can help with?',
+          '您的'+focus.zh+'都办妥啦，还需要我帮点别的吗？'];
+}
+function activeBranch(sc){
+  const paths=sc.altPaths||[];
+  return paths.find(p=>p.when===chatCtx.branch)||null;
+}
+function defaultLines(sc){
+  const lines=[];
+  for(let i=1;i<sc.turns.length;i++)lines.push([sc.turns[i][0],sc.turns[i][1]]);
+  lines.push(closingTurn(sc));
+  return lines;
+}
+function sceneLines(sc){
+  const br=activeBranch(sc);
+  if(!br)return defaultLines(sc);
+  const pad=[];for(let i=0;i<(br.at||0);i++)pad.push(null);
+  return pad.concat(br.lines);
+}
+function sceneTotal(sc){return sceneLines(sc).length;}
+function aiTurnAt(sc,k){return sceneLines(sc)[k]||closingTurn(sc);}
+function lastAiTurn(sc){return chatStep>0?aiTurnAt(sc,chatStep-1):[sc.turns[0][0],sc.turns[0][1]];}
+function isNegativeReply(val){
+  const low=' '+val.toLowerCase().replace(/[’']/g,"'")+' ';
+  if(/no problem|not a problem/i.test(low))return false;
+  return /\b(no|nope|not|don't|do not|haven't|have not|without|none|afraid not|not yet)\b/.test(low)||detectIntent(val)==='decline';
+}
+function checkBranch(sc,val){
+  (sc.altPaths||[]).forEach(p=>{
+    if(chatStep===p.at){
+      if(p.when==='no'&&isNegativeReply(val))chatCtx.branch='no';
+      else if(p.when==='yes'&&!isNegativeReply(val))chatCtx.branch='yes';
+    }
+  });
+}
+function sceneReply(sc,val){
+  checkBranch(sc,val);
+  const fresh=extractSlots(val);
+  const intent=detectIntent(val);
+  const focus=(D.sceneFocus||{})[sc.id]||{en:'this',zh:'当前事项'};
+  const back=BACKCHANNEL_RE.test(val.trim().replace(/[.!?]+$/,''));
+  const next=aiTurnAt(sc,chatStep);
+  if(chatStep+1>=sceneTotal(sc))return {en:next[0],zh:next[1],intent};
+  const vocab=sceneVocab(sc);
+  const thingWords=cleanWords(chatCtx.thing||'');
+  const thingOk=thingWords.length>0&&thingWords.some(w=>vocab.has(w)||vocab.has(w.replace(/s$/,'')));
+  const hit=sceneMatch(sc,val);
+  const onTopic=hit>0&&(!fresh||!thingWords.length||thingOk);
+  let en=next[0],zh=next[1];
+  if(!back&&!onTopic){
+    en='I hear you! Let us keep to your '+focus.en+' for now. '+next[0];
+    zh='我听到啦～我们先把「'+focus.zh+'」办完。'+next[1];
+  }else if(!back&&fresh&&chatCtx.time&&cleanWords(chatCtx.time).some(w=>vocab.has(w))){
+    en='Noted — '+normalize(chatCtx.time)+'. '+next[0];
+    zh='记下了，'+chatCtx.time+'。'+next[1];
+  }else if(!back&&fresh&&thingOk&&chatCtx.thing){
+    en='Alright — '+chatCtx.thing+'. '+next[0];
+    zh='好，'+chatCtx.thing+'。'+next[1];
+  }
+  return {en,zh,intent};
+}
+
+
+/* ============ 请求裁决：能不能办，当场给明确答复 ============ */
+function requestTime(val,fallback){
+  const low=' '+val.toLowerCase().replace(/[’']/g,"'")+' ';
+  let m=low.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/);
+  if(!m)m=low.match(/\b(?:until|till|to)\s+(\d{1,2})(?::(\d{2}))?\b/);
+  if(!m)return {hour:14,text:fallback};
+  let h=Number(m[1]);
+  if(m[3]==='pm'&&h<12)h+=12;
+  if(m[3]==='am'&&h===12)h=0;
+  const min=m[2]?' '+numWords(m[2]):'';
+  return {hour:h,text:numWords(m[1])+min+(m[3]?' '+m[3].toLowerCase():' pm')};
+}
+function matchRequest(sc,val){
+  const low=' '+val.toLowerCase().replace(/[’']/g,"'")+' ';
+  const rules=(D.requestRules||[]).filter(r=>(r.scenes||[]).includes(sc.id));
+  for(const r of rules){
+    if(isNegativeReply(val)&&!r.allowNo)continue;
+    if(!r.k.some(k=>low.includes(k)))continue;
+    let key='yes',time=r.defaultTime||'';
+    if(r.maxHour){
+      const t=requestTime(val,r.defaultTime);
+      time=t.text;
+      if(t.hour>r.maxHour)key='no';
+    }
+    const en=(r[key+'_en']||r[key]||'').replace(/\{time\}/g,time);
+    const zh=(r[key+'Zh']||'').replace(/\{time\}/g,time);
+    if(en)return {en,zh};
+  }
+  return null;
+}
+
+function startFreeChat(topicIdx){
+  freeMode=true;chatStep=0;chatLog=[];$('chatBody').innerHTML='';
+  chatCtx={thing:'',time:'',num:'',lastIntent:'',turn:0,topic:0,used:{},branch:null};
+  const idx=topicIdx===undefined?Math.floor(Math.random()*D.freeTopics.length):topicIdx%D.freeTopics.length;
+  chatCtx.topic=idx;
+  const t=D.freeTopics[idx];
+  $('chatTitle').textContent='小桃 · 随便聊';
+  $('chatSub').textContent='不设剧本 · 你说什么她都接得住';
+  $('rescueRow').innerHTML=D.rescue.slice(0,4).map(r=>`<button class="rescue" onclick="$('chatInput').value='${r}';sendChat()">${r}</button>`).join('')+
+    '<button class="rescue" style="background:var(--pink-pale);color:var(--pink2);border-color:var(--pink-line)" onclick="nextFreeTopic()">↻ 换个话题</button>'+
+    `<button class="rescue" style="background:var(--mint-pale);color:#2E9C88;border-color:#CDEEE6" onclick="$('chatInput').value='${jsStr(t.seed[0])}';sendChat()">试着说这句</button>`;
+  renderScenes();
+  pushMsg('ai',t.open[0],t.open[1],true);
+  lastAi=t.open[0];
+  toast('随便聊开始啦，说什么都行，小桃不照剧本 ♥');
+}
+function nextFreeTopic(){startFreeChat(chatCtx.topic+1);}
+
 /* ============ 30 场景演习 ============ */
 let sceneFilter='全部',curScene=D.scenarios[0].id,chatStep=0,chatLog=[],lastAi='';
 function renderScenes(){
   const cats=['全部','旅行','工作','未完成'];
   $('sceneFilter').innerHTML=cats.map(c=>`<button class="scene-chip ${sceneFilter===c?'active':''}" onclick="sceneFilter='${c}';renderScenes()">${c}</button>`).join('');
   const list=D.scenarios.filter(s=>sceneFilter==='全部'||(sceneFilter==='未完成'?!S.doneScenarios.includes(s.id):s.cat===sceneFilter));
-  $('sceneList').innerHTML=list.map(s=>`<button class="scene-chip ${s.id===curScene?'active':''} ${S.doneScenarios.includes(s.id)?'done':''}" onclick="startScene('${s.id}',true)">${s.icon} ${s.place}</button>`).join('');
+  $('sceneList').innerHTML='<button class="scene-chip '+(freeMode?'active':'')+'" style="'+(freeMode?'':'background:var(--pink-pale);color:var(--pink2);border-color:var(--pink-line)')+'" onclick="startFreeChat()">♥ 随便聊</button>'+list.map(s=>`<button class="scene-chip ${!freeMode&&s.id===curScene?'active':''} ${S.doneScenarios.includes(s.id)?'done':''}" onclick="startScene('${s.id}',true)">${s.icon} ${s.place}</button>`).join('');
   $('sceneProgress').textContent='已练 '+S.doneScenarios.length+' / '+D.scenarios.length;
 }
 function pushMsg(who,en,zh,showZh){
@@ -475,15 +673,17 @@ function typing(on){
   $('chatBody').scrollTop=$('chatBody').scrollHeight;
 }
 function startScene(id,autoSpeak){
+  freeMode=false;chatCtx={thing:'',time:'',num:'',lastIntent:'',turn:0,topic:0,used:{},branch:null};
   curScene=id;chatStep=0;chatLog=[];$('chatBody').innerHTML='';
   const s=D.scenarios.find(x=>x.id===id);
   $('chatTitle').textContent='小桃 · '+s.who+'（'+s.place+'）';
+  $('chatSub').textContent='接得住你的话，也办得成这件事';
   $('rescueRow').innerHTML=D.rescue.map(r=>`<button class="rescue" onclick="$('chatInput').value='${r}';sendChat()">${r}</button>`).join('');
   renderScenes();
   const first=s.turns[0];
   pushMsg('ai',first[0],first[1],true);lastAi=first[0];
   if(autoSpeak)speak(first[0]);
-  toast('已切换到「'+s.place+'」，说错也完全没关系 ♥');
+  toast('已切换到「'+s.place+'」，小桃会接话，也会陪你把事办完 ♥');
 }
 function sendChat(){
   const inp=$('chatInput'),val=inp.value.trim();if(!val)return;
@@ -492,42 +692,85 @@ function sendChat(){
     toast('先把中文变成英文，再发给小桃 ♥');
     return;
   }
-  inp.value='';pushMsg('me',val);
+  inp.value='';pushMsg('me',val);S.spokenTotal=(S.spokenTotal||0)+1;save();
   const s=D.scenarios.find(x=>x.id===curScene);
   if(/again|slow|repeat|pardon|moment|catch that|write it down/i.test(val)){
     typing(true);
-    setTimeout(()=>{typing(false);const t=s.turns[Math.min(chatStep,s.turns.length-1)];pushMsg('ai',t[0],t[1],true);speak(t[0],0.76);toast('小桃放慢了语速，再说一遍给你听～');},420);
+    setTimeout(()=>{typing(false);const t=lastAiTurn(s);pushMsg('ai',t[0],t[1],true);speak(t[0],0.76);toast('小桃放慢了语速，再说一遍给你听～');},420);
     return;
   }
+  const req=matchRequest(s,val);
+  if(req){
+    typing(true);
+    setTimeout(()=>{typing(false);pushMsg('ai',req.en,req.zh,true);lastAi=req.en;speak(req.en);},420);
+    return;
+  }
+  const intent=detectIntent(val);
+  const scriptMode=(intent==='agree'||intent==='thanks'||intent==='sorry'||intent==='repeat')&&BACKCHANNEL_RE.test(val.trim().replace(/[.!?]+$/,''));
   typing(true);
   setTimeout(()=>{
     typing(false);
-    if(chatStep<s.turns.length){
-      const t=s.turns[chatStep];
-      pushMsg('ai',t[2],t[3],false);lastAi=t[2];speak(t[2]);chatStep++;
-      if(chatStep===s.turns.length){
+    if(freeMode){
+      const r=replyTo(val);
+      pushMsg('ai',r.en,r.zh,false);lastAi=r.en;speak(r.en);
+      return;
+    }
+    const advance=()=>{
+      if(chatStep>=sceneTotal(s)){
         if(!S.doneScenarios.includes(s.id))S.doneScenarios.push(s.id);
         if(s.unlock&&!S.abilities.includes(s.unlock))S.abilities.push(s.unlock);
         save();renderToday();renderScenes();renderMap();renderMiniReview();
         toast('演习完成！解锁能力「'+s.unlock+'」♥ 点「结束」看反馈');
       }
+    };
+    if(!scriptMode&&chatStep<sceneTotal(s)){
+      const r=sceneReply(s,val);
+      pushMsg('ai',r.en,r.zh,false);lastAi=r.en;speak(r.en);chatStep++;advance();
+      return;
+    }
+    if(chatStep<sceneTotal(s)){
+      checkBranch(s,val);
+      const t=aiTurnAt(s,chatStep);
+      pushMsg('ai',t[0],t[1],false);lastAi=t[0];speak(t[0]);chatStep++;advance();
     }else{
-      const end='That was great! Shall we try another scene?';
-      pushMsg('ai',end,'说得很顺！要不要换个场景再练一轮？',true);lastAi=end;
+      const r=sceneReply(s,val);
+      pushMsg('ai',r.en,r.zh,false);lastAi=r.en;speak(r.en);
     }
   },520);
 }
+function captureBetter(mine,better){
+  captureWord('更自然的说法：'+mine,better,[simplifyEn(better),better,'Could you say that again, please?']);
+  toast('收进词卡，明天会主动回忆一次 ♥');
+}
 function finishChat(){
   voiceAuto=false;clearTimeout(voiceAutoTimer);stopRecog();syncVoiceChatBtn();
+  if(freeMode){
+    const said=chatLog.filter(m=>m.who==='me').map(m=>m.en);
+    openModal(`<button class="mclose" onclick="closeM()">×</button><h3>聊得很自在 ♥</h3><p class="msub">不设剧本、不打分，你说什么小桃都接住了</p>
+      <div class="safe-note" style="margin-bottom:12px"><b>已收 ${(S.myWords||[]).length} 张「我的词卡」</b>卡住时点「这句怎么说」，会自动收词并在明天复现</div>
+      <div style="font-size:12px;font-weight:700;margin-bottom:7px">你刚才说出口的 ${said.length} 句</div>
+      ${said.length?said.map(x=>`<div class="fline">${esc(x)}</div>`).join(''):'<div class="fline">还没开口，等下试一句就好～</div>'}
+      <div class="btn-row"><button class="btn btn-primary btn-sm" onclick="closeM();nextFreeTopic()">↻ 换个话题继续聊</button><button class="btn btn-white btn-sm" onclick="closeM();startScene(todayScenario().id,true)">回到今日场景</button></div>`);
+    return;
+  }
   const s=D.scenarios.find(x=>x.id===curScene);
-  const said=chatLog.filter(m=>m.who==='me').map(m=>m.en);
+  const mine=chatLog.filter(m=>m.who==='me');
+  const said=mine.map(m=>m.en);
+  const compare=mine.map((m,i)=>{
+    const better=(s.natural[Math.min(i,s.natural.length-1)]||s.turns[Math.min(i,s.turns.length-1)][2]||'').trim();
+    const norm=t=>t.toLowerCase().replace(/[^a-z ]/g,'').replace(/\s+/g,' ').trim();
+    const same=better&&norm(better)===norm(m.en);
+    return `<div class="compare">
+      <div class="mine"><span class="lbl">我说的</span>${esc(m.en)}</div>
+      ${same?'<div class="better" style="color:var(--mint)">✓ 和地道说法一致，这句你已经会了！</div>':`<div class="better"><span class="lbl">更自然</span>${esc(better)}</div>`}
+      <div class="btn-row"><button class="icon-btn" onclick="speak('${jsStr(m.en)}')">♫ 回听我的</button>${same?'':`<button class="icon-btn alt" onclick="speak('${jsStr(better)}')">♫ 听更自然</button><button class="icon-btn mint" onclick="captureBetter('${jsStr(m.en)}','${jsStr(better)}')">＋ 收进词卡</button>`}</div>
+    </div>`;
+  }).join('');
   openModal(`<button class="mclose" onclick="closeM()">×</button><h3>演习完成，你真棒 ♥</h3><p class="msub">${s.place} · 小桃全程没有打断你，也没有打一分</p>
-    <div class="safe-note" style="margin-bottom:12px"><b>已收 ${(S.myWords||[]).length} 张「我的词卡」</b>只收你真卡过的词，明天会在「今日必复习」里自动复现</div>
-    <div style="font-size:12px;font-weight:700;margin-bottom:7px">你刚才说出口的 ${said.length} 句</div>
-    ${said.length?said.map(x=>`<div class="fline">${x}</div>`).join(''):'<div class="fline">还没开口，等下试一句就好～</div>'}
-    <div style="font-size:12px;font-weight:700;margin:13px 0 7px">3 句更自然的说法</div>
-    ${s.natural.map((x,i)=>`<div class="fline">${['开场','推进','收尾'][i]}<b>${x}</b></div>`).join('')}
-    <div class="btn-row"><button class="btn btn-primary btn-sm" onclick="closeM();toast('已收进句库，明天会再出现 ♥')">收进句库</button><button class="btn btn-white btn-sm" onclick="closeM();startScene('${s.id}',true)">再演一遍</button></div>`);
+    <div class="safe-note" style="margin-bottom:12px"><b>累计说出口 ${S.spokenTotal||0} 句 · 已收 ${(S.myWords||[]).length} 张词卡</b>下面逐句对照，回听自己说的，再听更自然的版本；不打分，只让你看见进步</div>
+    <div style="font-size:12px;font-weight:700;margin-bottom:7px">逐句复盘（${said.length} 句）</div>
+    ${said.length?compare:'<div class="fline">还没开口，等下试一句就好～</div>'}
+    <div class="btn-row"><button class="btn btn-primary btn-sm" onclick="closeM();startScene('${s.id}',true)">↻ 再演一遍</button><button class="btn btn-white btn-sm" onclick="closeM();go('me')">去主动回忆 ♥</button></div>`);
 }
 startScene(todayScenario().id,false);
 
@@ -545,12 +788,22 @@ function dueQueue(){
   if(!due.length)due=all.filter(k=>!S.srs[k]).slice(0,5);
   return due.slice(0,5);
 }
+function speakItem(k,rate){const c=itemByKey(k);if(c)speak(c.en,rate||0.82);}
+let reviewFlipped=false;
 function renderReview(){
   const q=dueQueue();
   if(!q.length){$('reviewCard').innerHTML='<div class="empty">今天都复习完啦，去演一个新场景吧 ♥</div>';return;}
   const k=q[S.reviewed%q.length],c=itemByKey(k);
   if(!c){$('reviewCard').innerHTML='<div class="empty">今天都复习完啦 ♥</div>';return;}
-  $('reviewCard').innerHTML=`<span class="tag pink">${c.tag} · 待复现 ${S.reviewed+1} / ${q.length}</span><div class="en">${esc(c.en)}</div><div class="zh">${esc(c.zh)}</div>
+  if(!reviewFlipped){
+    $('reviewCard').innerHTML=`<span class="tag pink">${c.tag} · 主动回忆 ${S.reviewed+1} / ${q.length}</span>
+      <div style="font-size:15px;font-weight:700;margin:10px 0 4px">${esc(c.zh)}</div>
+      <div class="recall-hint">先别翻面：看着中文，在心里或出声把英文说出来，再核对 ♥</div>
+      <div class="btn-row"><button class="btn btn-primary btn-sm" onclick="reviewFlipped=true;renderReview();renderMiniReview();speakItem(${keyArg(k)},0.82)">说好了，翻面核对 →</button>
+      <button class="btn btn-white btn-sm" onclick="speakItem(${keyArg(k)},0.7)">♫ 给点声音提示</button></div>`;
+    return;
+  }
+  $('reviewCard').innerHTML=`<span class="tag pink">${c.tag} · 核对 ${S.reviewed+1} / ${q.length}</span><div class="en">${esc(c.en)}</div><div class="zh">${esc(c.zh)}</div>
     <div class="btn-row"><button class="btn btn-white btn-sm" onclick="speak('${jsStr(c.en)}',0.78)">♫ 慢速听</button>
     <button class="btn btn-primary btn-sm" onclick="rateReview(${keyArg(k)},'good')">说得出来 ♥</button>
     <button class="btn btn-soft btn-sm" onclick="rateReview(${keyArg(k)},'hard')">有点卡</button>
@@ -561,7 +814,7 @@ function rateReview(k,level){
   const step=[1,3,7,21];
   let interval=level==='again'?0:(level==='hard'?1:step[Math.min(old.reps,step.length-1)]);
   S.srs[k]={interval,reps:level==='good'?old.reps+1:Math.max(0,old.reps-1),due:Date.now()+(interval?interval*86400000:600000)};
-  S.reviewed++;save();renderReview();renderMiniReview();
+  S.reviewed++;reviewFlipped=false;save();renderReview();renderMiniReview();
   toast(level==='good'?'太棒了！'+ (interval?interval+' 天后再见':'稍后再见')+' ♥':(level==='hard'?'明天再巩固一次～':'待会儿再来一次～'));
 }
 function renderMiniReview(){
@@ -569,27 +822,48 @@ function renderMiniReview(){
   if(!q.length){$('miniReview').innerHTML='<div class="empty" style="padding:8px">今天复习已清空 ♥</div>';return;}
   const k=q[0],c=itemByKey(k);
   if(!c){$('miniReview').innerHTML='<div class="empty" style="padding:8px">今天复习已清空 ♥</div>';return;}
-  $('miniReview').innerHTML=`<div style="font-size:12px;font-weight:700">${esc(c.en)}</div><div style="font-size:11px;color:var(--muted)">${esc(c.zh)}</div><div class="btn-row" style="margin-top:8px"><button class="icon-btn" onclick="speak('${jsStr(c.en)}')">♫ 听</button><button class="icon-btn mint" onclick="rateReview(${keyArg(k)},'good')">说得出来</button><button class="icon-btn alt" onclick="rateReview(${keyArg(k)},'hard')">有点卡</button></div>`;
+  $('miniReview').innerHTML=reviewFlipped
+    ? `<div style="font-size:12px;font-weight:700">${esc(c.en)}</div><div style="font-size:11px;color:var(--muted)">${esc(c.zh)}</div><div class="btn-row" style="margin-top:8px"><button class="icon-btn" onclick="speak('${jsStr(c.en)}')">♫ 听</button><button class="icon-btn mint" onclick="rateReview(${keyArg(k)},'good')">说得出来</button><button class="icon-btn alt" onclick="rateReview(${keyArg(k)},'hard')">有点卡</button></div>`
+    : `<div style="font-size:12px;font-weight:700">先说英文：${esc(c.zh)}</div><div class="btn-row" style="margin-top:8px"><button class="icon-btn mint" onclick="reviewFlipped=true;renderReview();renderMiniReview();speakItem(${keyArg(k)},0.82)">说好了，翻面</button><button class="icon-btn" onclick="speakItem(${keyArg(k)},0.7)">♫ 提示</button></div>`;
 }
 renderMiniReview();renderReview();
 
 /* ============ AI 邮件 ============ */
 let curTopic=S.topic||0;
+let writeState={checks:0,lastRaw:'',polished:'',good:false,sent:false};
 function renderTopics(){
   $('topicRow').innerHTML=D.emails.map((e,i)=>`<button class="topic ${i===curTopic?'active':''}" onclick="setTopic(${i})">${e.name}</button>`).join('');
 }
-function setTopic(i){curTopic=i;S.topic=i;save();$('draftInput').value=D.emails[i].draft;$('tierArea').innerHTML='<div class="empty">点升级，得到「能懂 / 自然 / 地道」三档表达</div>';$('mailThread').innerHTML='<div class="empty">还没发信哦～ 左边挑一档试试</div>';$('mailReply').style.display='none';renderTopics();}
+function renderWriteTask(){
+  const e=D.emails[curTopic];
+  $('writeTask').innerHTML=`<b>这封信要说的是：</b>${esc(e.draft)}<div style="font-size:11px;color:var(--muted);margin-top:4px">${esc(e.writeHint||'')}${S.writtenTotal?(' · 累计自己写过 '+(S.writtenTotal||0)+' 句'):''}</div>`;
+}
+function setTopic(i){
+  curTopic=i;S.topic=i;save();
+  $('draftInput').value=D.emails[i].draft;
+  $('writeInput').value='';
+  writeState={checks:0,lastRaw:'',polished:'',good:false,sent:false};
+  renderWriteTask();
+  $('tierArea').innerHTML='<div class="empty">点升级，得到「能懂 / 自然 / 地道」三档表达</div>';
+  $('writeFeedback').innerHTML='<div class="empty">先自己写，再让小桃挑 1 处最值得改的地方 ♥</div>';
+  $('mailThread').innerHTML='<div class="empty">还没发信哦～ 可以选下面一档，也可以发自己写对的句子</div>';
+  $('mailReply').style.display='none';renderTopics();
+}
 function upgradeDraft(){
   const e=D.emails[curTopic];
   $('tierArea').innerHTML=`<div style="font-size:11px;font-weight:700;color:var(--pink2);margin-bottom:7px">小桃给的 3 档表达（没有红笔批改，只帮你升级）</div>`+
-    e.tiers.map((t,i)=>`<div class="tier"><div class="tier-head"><span class="badge ${t.cls}">${t.b}</span><span class="tier-note">${t.note}</span></div><div class="tier-en">${t.en}</div><div class="btn-row" style="margin-top:0"><button class="icon-btn" onclick="speak('${t.en.replace(/'/g,"\\'")}')">♫ 听</button><button class="btn btn-primary btn-sm" onclick="chooseTier(${i})">选这封「发给 AI」→</button></div></div>`).join('');
+    e.tiers.map((t,i)=>`<div class="tier"><div class="tier-head"><span class="badge ${t.cls}">${t.b}</span><span class="tier-note">${t.note}</span></div><div class="tier-en">${t.en}</div><div class="btn-row" style="margin-top:0"><button class="icon-btn" onclick="speak('${jsStr(t.en)}')">♫ 听</button><button class="btn btn-primary btn-sm" onclick="chooseTier(${i})">选这封「发给 AI」→</button></div></div>`).join('');
 }
 function mailItem(who,name,body){return `<div class="mail-item ${who==='ai'?'ai':''}"><div class="meta"><b>${name}</b> · ${who==='ai'?'AI 语伴模拟':'我发给 AI'}</div>${body}</div>`;}
+function openMailThread(firstMe,aiReply){
+  const e=D.emails[curTopic];
+  $('mailThread').innerHTML=mailItem('me','To: AI 语伴',firstMe)+mailItem('ai','From: AI 语伴',aiReply);
+  $('mailQuick').innerHTML=e.quick.map(q=>`<button class="rescue" onclick="$('mailReplyInput').value='${jsStr(q)}';sendMailReply()">${q}</button>`).join('');
+  $('mailReply').style.display='block';
+}
 function chooseTier(i){
   const e=D.emails[curTopic],t=e.tiers[i];
-  $('mailThread').innerHTML=mailItem('me','To: AI 语伴',t.en)+mailItem('ai','From: AI 语伴',t.reply);
-  $('mailQuick').innerHTML=e.quick.map(q=>`<button class="rescue" onclick="$('mailReplyInput').value='${q}';sendMailReply()">${q}</button>`).join('');
-  $('mailReply').style.display='block';
+  openMailThread(t.en,t.reply);
   toast('小桃收到并回信啦，继续聊两轮试试 ♥');
 }
 function sendMailReply(){
@@ -601,6 +875,82 @@ function sendMailReply(){
   setTimeout(()=>{$('mailThread').insertAdjacentHTML('beforeend',mailItem('ai','From: AI 语伴',r));speak(r);},420);
 }
 function readDraft(){const v=$('draftInput').value.trim();if(!/[A-Za-z]/.test(v)){toast('中文草稿不用读哦～点「升级」听小桃的英文版本');return;}speak(v);}
+
+/* ============ 真正练写：自己写 → 只改 1 处 → 再写一遍 → 发给 AI ============ */
+function normEn(s){return String(s||'').replace(/\s+/g,' ').trim().toLowerCase().replace(/[.!?,;:]+$/g,'');}
+function reviewWriting(raw,e){
+  const s=String(raw||'').trim();
+  if(/[\u4e00-\u9fa5]/.test(s))return {level:'issue',praise:'动笔了就是进步 ♥',issue:'**这句里还有中文**：卡住的地方点「✎ 给个开头」，先用英文试一句',polish:'',starter:e.starter};
+  if(!/[A-Za-z]/.test(s))return {level:'empty',issue:'先写一句英文吧～ 哪怕只写 Hi Tom 也算开始',starter:e.starter};
+  const norm=normEn(s);
+  if((e.tiers||[]).some(t=>normEn(t.en)===norm))return {level:'issue',praise:'这句写得挺顺！',issue:'**这是范文原句哦**：试着换成你自己的词，哪怕只改一两个词也算你自己写的',polish:'',starter:e.starter};
+  let fix=s,rule=null;
+  const rules=[
+    {re:/\b(i|we|you|they)\s+is\b/i,title:'主谓没对上',desc:'I / we / you / they 后面要用 am 或 are，不用 is',fn:x=>x.replace(/\bi\s+is\b/i,'I am').replace(/\b(we|you|they)\s+is\b/gi,'$1 are')},
+    {re:/\b(he|she|it)\s+are\b/i,title:'主谓没对上',desc:'he / she / it 后面要用 is，不用 are',fn:x=>x.replace(/\b(he|she|it)\s+are\b/gi,'$1 is')},
+    {re:/\b(i\s+am|i'm)\s+(want|need|like|know|think|have|agree|hope|check|send)\b/i,title:'am 后面不接动词原形',desc:'I am want 是中文直译，直接说 I want 就好',fn:x=>x.replace(/\bi\s+am\s+/i,'I ').replace(/\bi'm\s+/i,'I ')},
+    {re:/\bvery\s+(like|want|need|hope|agree|know|think|help|check|send|work|meet)\b/i,title:'very 不能修饰动词',desc:'very 放在形容词前，或把 very much 放句尾',fn:x=>x.replace(/\bi\s+very\s+([a-z]+)([^.!?]*)/i,(m,v,tail)=>'I '+v+tail+' very much')},
+    {re:/\bto\s+(booking|checking|sending|meeting|having|visiting|reviewing|working)\b/i,title:'to 后面接动词原形',desc:'to 后面不加 -ing，直接说 to book / to check',fn:x=>x.replace(/\bto\s+(\w+)ing\b/gi,'to $1')},
+    {re:/\b(two|three|four|five|six|seven|\d+)\s+(night|day|room|ticket|person|week|hour|minute)\b/i,title:'复数忘了加 s',desc:'数字大于 1 时，后面的名词要加 s',fn:x=>x.replace(/\b(two|three|four|five|six|seven|\d+)\s+(night|day|room|ticket|person|week|hour|minute)\b/gi,'$1 $2s')},
+    {re:/^\s*(want|need|like|have|hope|would like)\b/i,title:'句子缺了主语',desc:'英文句子前面要有 I / We / You，不能只说动词',fn:x=>'I '+x.charAt(0).toLowerCase()+x.slice(1)}
+  ];
+  for(const r of rules){if(r.re.test(fix)){rule=r;fix=r.fn(fix);break;}}
+  if(!rule&&!/^[A-Z]/.test(fix)){rule={title:'句首忘大写',desc:'英文句子第一个字母要大写'};fix=fix.charAt(0).toUpperCase()+fix.slice(1);}
+  if(rule)return {level:'issue',praise:'你写出来了，这一步最不容易 ♥',issue:'**'+rule.title+'**：'+rule.desc,polish:fix,why:'只改这一处，其余都是你的原句'};
+  const missing=(e.writeKeys||[]).filter(k=>!k.re.test(s));
+  if(missing.length){
+    const k=missing[0];
+    const pol=/[.!?]$/.test(s)?s+' '+k.add:s+'. '+k.add;
+    return {level:'issue',praise:'语法没问题，写得挺顺 ♥',issue:'**还差 1 条关键信息**：'+k.tip,polish:pol,why:'只补这一条，其余保持你原来的写法'};
+  }
+  let pol=s.replace(/[.!?]+$/,'');
+  pol+=/^(could|can|would|do|does|are|is|will|shall|have|has)\b/i.test(pol)?'?':'.';
+  return {level:'great',praise:'这一句写得又清楚又自然，真的可以发出去了 ♥',issue:'',polish:pol,why:'我只帮你补了句末标点，内容全是你自己写的'};
+}
+function renderWritingFeedback(r){
+  const fb=$('writeFeedback');
+  let h='<div class="write-fb">';
+  h+=`<div class="ok">${esc(r.praise||'写出来了 ♥')}</div>`;
+  if(r.issue)h+=`<div class="issue"><b>小桃只看 1 处：</b>${esc(r.issue).replace(/&lt;b&gt;/g,'<b>').replace(/&lt;\/b&gt;/g,'</b>')}</div>`;
+  if(r.polish)h+=`<div class="polish"><small>${esc(r.why||'最小改动版')}</small>${esc(r.polish)}</div>`+
+    `<div class="btn-row"><button class="icon-btn" onclick="speak('${jsStr(r.polish)}')">♫ 听润色版</button>`+
+    `<button class="icon-btn alt" onclick="captureBetter($('writeInput').value,writeState.polished)">＋ 收进词卡</button></div>`;
+  if(r.starter)h+=`<div class="starter">开头可以借一句：${esc(r.starter)} …</div>`;
+  h+='<div class="btn-row">';
+  if(r.level==='great')h+=`<button class="btn btn-primary btn-sm" onclick="sendOwnWriting()">➤ 把我写的发给 AI</button>`;
+  else h+=`<button class="btn btn-primary btn-sm" onclick="rewriteAgain()">✎ 再写一遍</button>`;
+  h+=`<button class="btn btn-white btn-sm" onclick="checkWriting()">🔍 再看 1 处</button></div></div>`;
+  fb.innerHTML=h;
+}
+function checkWriting(){
+  const raw=$('writeInput').value.trim(),e=D.emails[curTopic];
+  const r=reviewWriting(raw,e);
+  writeState.checks++;writeState.lastRaw=raw;writeState.polished=r.polish||'';writeState.good=r.level==='great';
+  S.writtenTotal=(S.writtenTotal||0)+1;save();renderWriteTask();
+  renderWritingFeedback(r);
+  if(r.level==='great')toast('写对了！点「把我写的发给 AI」试试 ♥');
+}
+function showWriteStarter(){
+  const e=D.emails[curTopic],inp=$('writeInput');
+  if(!inp.value.trim())inp.value=e.starter+' ';
+  $('writeFeedback').innerHTML=`<div class="write-fb"><div class="starter">给你一个开头，后面用你自己的词接下去：${esc(e.starter)} …</div><div class="ok" style="font-weight:400;margin-top:6px">${esc(e.writeHint||'')}</div></div>`;
+  inp.focus();
+}
+function readWriting(){const v=$('writeInput').value.trim();if(!/[A-Za-z]/.test(v)){toast('先用英文写一句，再读给我听哦～');return;}speak(v);}
+function rewriteAgain(){
+  $('writeInput').value='';
+  $('writeFeedback').innerHTML=`<div class="write-fb"><div class="ok">好，把刚才那 1 处改掉，再写一遍 ♥</div><div class="starter">${esc(D.emails[curTopic].writeHint||'')} · 开头可用：${esc(D.emails[curTopic].starter)} …</div></div>`;
+  $('writeInput').focus();
+}
+function sendOwnWriting(){
+  if(!writeState.polished)return;
+  const e=D.emails[curTopic],mine=writeState.polished;
+  openMailThread(mine,e.tiers[1].reply);
+  writeState.sent=true;
+  if(!S.abilities.includes('写清楚一封邮件')){S.abilities.push('写清楚一封邮件');save();renderMap();}
+  toast('这封是你自己写的，小桃收到并回信啦 ♥');
+  speak(e.tiers[1].reply);
+}
 setTopic(curTopic);
 
 /* ============ 能力地图与句库 ============ */
@@ -638,6 +988,195 @@ function importData(e){
   r.onload=()=>{try{const o=JSON.parse(r.result);if(!o||typeof o!=='object')throw 0;S=Object.assign(load(),o);save();location.reload();}catch(err){toast('备份文件格式不对哦');}};
   r.readAsText(f);
 }
+/* ============ 听力材料库与磨耳朵连播 ============ */
+let listenState={items:[],title:'',rate:0.92,blind:false,idx:0,playing:false,token:0,timer:null};
+let listenAudio=null,listenSpeakToken=0;
+let listenTab='今日磨耳朵',listenBlind=false,listenOpenId='';
+function listenSpeak(text,rate,done){
+  const my=++listenSpeakToken;
+  const clean=normalize(text||'');
+  const fin=(()=>{let f=false;return()=>{if(f||my!==listenSpeakToken)return;f=true;done();};})();
+  if(!clean||!/[A-Za-z]/.test(clean)){fin();return;}
+  if(isIOS||S.voiceMode!=='cloud'||!('Audio' in window)){
+    if(!('speechSynthesis' in window)){fin();return;}
+    try{
+      window.speechSynthesis.cancel();
+      const u=makeUtterance(clean,rate);
+      let started=false,finished=false,retried=false;
+      const finOnce=()=>{if(finished)return;finished=true;fin();};
+      u.onstart=()=>{started=true;};
+      u.onend=finOnce;u.onerror=finOnce;
+      window.speechSynthesis.speak(u);
+      setTimeout(()=>{
+        if(finished||started||retried)return;
+        if(window.speechSynthesis.speaking||window.speechSynthesis.pending)return;
+        retried=true;
+        try{const u2=makeUtterance(clean,rate);u2.onend=finOnce;u2.onerror=finOnce;window.speechSynthesis.speak(u2);}catch(e){finOnce();}
+      },900);
+    }catch(e){fin();}
+    return;
+  }
+  const urls=[
+    'https://fanyi.baidu.com/gettts?lan=en&text='+encodeURIComponent(clean)+'&spd='+(rate<0.85?2:3)+'&source=web',
+    'https://dict.youdao.com/dictvoice?audio='+encodeURIComponent(clean)+'&type=2'
+  ];
+  const a=new Audio();
+  a.setAttribute('playsinline','');
+  a.preload='auto';
+  listenAudio=a;
+  const tryUrl=i=>{
+    if(my!==listenSpeakToken)return;
+    if(i>=urls.length){
+      if('speechSynthesis' in window){try{const u=makeUtterance(clean,rate);u.onend=fin;u.onerror=fin;window.speechSynthesis.speak(u);}catch(e){fin();}}
+      else fin();
+      return;
+    }
+    let settled=false,startedPlay=false;
+    const fail=()=>{if(settled||startedPlay||my!==listenSpeakToken)return;settled=true;clearTimeout(t);tryUrl(i+1);};
+    const ok=()=>{if(settled||my!==listenSpeakToken)return;settled=true;clearTimeout(t);fin();};
+    const t=setTimeout(fail,15000);
+    a.onerror=fail;a.onended=ok;
+    a.onplaying=()=>{startedPlay=true;clearTimeout(t);setTimeout(ok,30000);};
+    a.src=urls[i];a.load();
+    a.play().catch(fail);
+  };
+  tryUrl(0);
+}
+function listenStop(rerender=true){
+  listenSpeakToken++;
+  listenState.playing=false;listenState.idx=0;listenState.token++;
+  clearTimeout(listenState.timer);
+  try{window.speechSynthesis&&window.speechSynthesis.cancel();}catch(e){}
+  try{cloudAudio.pause();}catch(e){}
+  try{if(listenAudio){listenAudio.pause();listenAudio.onended=null;listenAudio.onerror=null;listenAudio=null;}}catch(e){}
+  if(rerender)renderListen();
+}
+function listenPlay(items,title,rate=listenState.rate||0.92,blind=false){
+  listenStop(false);
+  const token=listenState.token+1;
+  listenState={items,title,rate,blind,idx:0,playing:true,token,timer:null};
+  renderListen();
+  const finishedSteps=new Set();
+  const step=()=>{
+    if(!listenState.playing||listenState.token!==token)return;
+    const cur=listenState.idx;
+    if(finishedSteps.has(cur))return;
+    if(cur>=items.length){
+      listenState.playing=false;listenState.idx=0;renderListen();
+      toast('这一组听完啦，再听一遍会更顺 ♥');return;
+    }
+    renderListen();
+    listenSpeak(items[cur],listenState.rate,()=>{
+      if(!listenState.playing||listenState.token!==token||finishedSteps.has(cur))return;
+      finishedSteps.add(cur);
+      listenState.idx=cur+1;
+      listenState.timer=setTimeout(step,300);
+    });
+  };
+  step();
+}
+function dailyListenItems(){
+  const sc=todayScenario(),items=[];
+  sc.turns.forEach(t=>{items.push(t[0]);items.push(t[2]);});
+  todayChunks().forEach(i=>items.push(D.chunks[i][0]));
+  items.push(typeof D.rescue[0]==='string'?D.rescue[0]:D.rescue[0][0]);
+  return items;
+}
+function startDailyListen(){
+  listenTab='今日磨耳朵';
+  listenPlay(dailyListenItems(),'今日磨耳朵 · '+todayScenario().place,0.92,false);
+}
+function sceneListenItems(id){
+  const sc=D.scenarios.find(x=>x.id===id),a=[];
+  sc.turns.forEach(t=>{a.push(t[0]);a.push(t[2]);});
+  return a;
+}
+function listenGroup(tab){
+  if(tab==='对话')return D.scenarios.map(s=>({id:s.id,title:s.icon+' '+s.place,sub:s.who+' · '+s.turns.length+' 轮',items:sceneListenItems(s.id)}));
+  if(tab==='短文')return (D.listens||[]).map(l=>({id:l.id,title:l.title,sub:l.level+' · '+l.en.length+' 句',items:l.en,zh:l.zh,words:l.words}));
+  if(tab==='文章')return (D.articles||[]).map(a=>({id:a.id,lv:a.lv,title:a.title,sub:a.lv+' · 约 '+a.words+' 词',
+    items:a.en.match(/[^.!?]+[.!?]+/g)||[a.en],full:a.en,zh:a.zh,words:a.key}));
+  if(tab==='语块')return [...new Set(D.chunks.map(c=>c[2]))].map(tag=>({id:'c_'+tag,title:tag,sub:D.chunks.filter(c=>c[2]===tag).length+' 句',items:D.chunks.filter(c=>c[2]===tag).map(c=>c[0])}));
+  if(tab==='邮件')return D.emails.map((e,i)=>({id:'m'+i,title:e.name,sub:'3 档范文',items:e.tiers.map(t=>t.en)}));
+  return [];
+}
+function listenSpeakAt(tab,id,i){
+  const g=(id==='今日'||!id)?{items:dailyListenItems()}:listenGroup(tab).find(x=>x.id===id);
+  if(g&&g.items[i])speak(g.items[i],0.88);
+}
+function renderListen(){
+  if(!$('listenTabs'))return;
+  const tabs=['今日磨耳朵','对话','短文','文章','语块','邮件'];
+  $('listenTabs').innerHTML=tabs.map(t=>`<button class="scene-chip ${listenTab===t?'active':''}" onclick="listenTab='${t}';listenOpenId='';renderListen()">${t}</button>`).join('');
+  if($('listenStat'))$('listenStat').textContent='30 段对话 · 12 篇短文 · 16 篇阶梯文章 · 150 语块';
+  const pl=$('listenPlayer');
+  if(pl){
+    const cur=listenState.items[listenState.idx]||'';
+    pl.innerHTML=`<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><b style="font-size:13px;flex:1">${esc(listenState.title||'♫ 先点一段开始听')}</b>
+      <button class="icon-btn" onclick="listenState.rate=listenState.rate<0.85?0.92:0.78;renderListen();toast('已切到'+(listenState.rate<0.85?'慢速':'常速')+' ♥')">${listenState.rate<0.85?'🐢 慢速':'♫ 常速'}</button>
+      <button class="icon-btn" onclick="listenBlind=!listenBlind;renderListen()">${listenBlind?'👁 盲听中':'👁 盲听'}</button></div>
+      ${listenState.playing?`<div style="font-size:12px;color:var(--pink2);font-weight:700;line-height:1.5;margin-bottom:8px">正在听 ${listenState.idx+1} / ${listenState.items.length}${listenBlind?'':(cur?'：'+esc(cur):'')}</div>`:''}
+      <div class="btn-row" style="margin-top:0">
+        <button class="btn btn-primary btn-sm" onclick="listenPlay(listenState.items.length?listenState.items:dailyListenItems(),listenState.title||'今日磨耳朵',listenState.rate,listenBlind)">▶ ${listenState.playing?'从头重播':'连播'}</button>
+        <button class="btn btn-white btn-sm" onclick="listenStop()">■ 停止</button>
+        <button class="btn btn-soft btn-sm" onclick="startDailyListen()">♫ 今日磨耳朵</button>
+      </div>`;
+  }
+  const list=$('listenList');if(!list)return;
+  if(listenTab==='今日磨耳朵'){
+    const sc=todayScenario(),items=dailyListenItems();
+    list.innerHTML=`<div class="card" style="padding:13px 14px">
+      <div style="font-size:13px;font-weight:700;margin-bottom:5px">今日材料 · ${sc.place}</div>
+      <div style="font-size:11px;color:var(--muted);line-height:1.6">完整对话 ${sc.turns.length*2} 句 ＋ 今日 5 个语块 ＋ 1 句救命句，共 ${items.length} 句，约 1 分钟</div>
+      <div class="btn-row"><button class="btn btn-primary btn-sm" onclick="listenPlay(dailyListenItems(),'今日磨耳朵 · '+todayScenario().place,0.92,false)">♫ 连播一遍</button>
+      <button class="btn btn-white btn-sm" onclick="listenPlay(dailyListenItems(),'今日磨耳朵 · 慢速',0.78,false)">🐢 慢速连播</button></div>
+      <div style="font-size:11px;color:var(--muted);margin-top:9px">先不看文字，纯听；第二遍再点开逐句对照 ♥</div>
+      <div style="margin-top:10px">${items.map((x,i)=>`<div class="fline" style="margin-bottom:5px"><span class="lbl">${i+1}</span>${listenBlind?'••••••••':esc(x)} <button class="icon-btn" style="padding:2px 7px" onclick="listenSpeakAt('今日','',${i})">♫</button></div>`).join('')}</div>
+    </div>`;
+    return;
+  }
+  if(listenTab==='文章'){
+    const groups=listenGroup('文章');
+    list.innerHTML=(D.articleLevels||[]).map(L=>{
+      const cards=groups.filter(g=>g.lv===L.lv).map(g=>{
+        const open=listenOpenId===g.id;
+        return `<div class="card" style="padding:12px 13px;margin-bottom:9px">
+          <div style="display:flex;align-items:center;gap:8px"><b style="font-size:13px;flex:1">${esc(g.title)}</b><span style="font-size:10px;color:var(--muted)">${esc(g.sub)}</span></div>
+          <div class="btn-row" style="margin-top:8px">
+            <button class="btn btn-primary btn-sm" onclick="listenPlay(listenGroup('文章').find(x=>x.id==='${g.id}').items,'${jsStr(g.title)}',0.92,listenBlind)">♫ 整段连播</button>
+            <button class="btn btn-white btn-sm" onclick="listenPlay(listenGroup('文章').find(x=>x.id==='${g.id}').items,'${jsStr(g.title)} · 慢速',0.78,listenBlind)">🐢 慢速</button>
+            <button class="icon-btn" onclick="listenOpenId=listenOpenId==='${g.id}'?'':'${g.id}';renderListen()">${open?'收起':'看全文'}</button>
+          </div>
+          ${open?`<div style="margin-top:10px">
+            ${listenBlind?'<div class="fline" style="color:var(--muted)">盲听中：先纯听，再关闭盲听看全文 ♥</div>':`<div class="fline" style="line-height:1.75;font-size:12px">${esc(g.full)}</div>`}
+            <div style="font-size:11px;font-weight:700;color:var(--pink2);margin:9px 0 5px">逐句听 / 跟读</div>
+            ${g.items.map((x,i)=>`<div class="fline" style="margin-bottom:5px">${listenBlind?'••••••••':esc(x)} <button class="icon-btn" style="padding:2px 7px" onclick="listenSpeakAt('文章','${g.id}',${i})">♫</button><button class="icon-btn alt" style="padding:2px 7px" onclick="shadow(listenGroup('文章').find(y=>y.id==='${g.id}').items[${i}])">◉</button></div>`).join('')}
+            <div class="safe-note" style="margin-top:8px">${esc(g.zh)}</div>
+            ${g.words?`<div style="font-size:11px;color:var(--pink2);font-weight:700;margin-top:8px">重点语块：${g.words.map(esc).join(' · ')}</div>`:''}
+          </div>`:''}
+        </div>`;
+      }).join('');
+      return `<div class="sec" style="margin:14px 0 8px"><h3><span class="heart">♥</span> ${L.lv} · ${L.name}</h3><small>${L.goal}</small></div>${cards}`;
+    }).join('');
+    return;
+  }
+  const groups=listenGroup(listenTab);
+  list.innerHTML=groups.map(g=>{
+    const open=listenOpenId===g.id;
+    return `<div class="card" style="padding:12px 13px;margin-bottom:9px">
+      <div style="display:flex;align-items:center;gap:8px"><b style="font-size:13px;flex:1">${esc(g.title)}</b><span style="font-size:10px;color:var(--muted)">${esc(g.sub)}</span></div>
+      <div class="btn-row" style="margin-top:8px">
+        <button class="btn btn-primary btn-sm" onclick="listenPlay(listenGroup(listenTab).find(x=>x.id==='${g.id}').items,'${jsStr(g.title)}',0.92,listenBlind)">♫ 连播</button>
+        <button class="btn btn-white btn-sm" onclick="listenPlay(listenGroup(listenTab).find(x=>x.id==='${g.id}').items,'${jsStr(g.title)} · 慢速',0.78,listenBlind)">🐢 慢速</button>
+        <button class="icon-btn" onclick="listenOpenId=listenOpenId==='${g.id}'?'':'${g.id}';renderListen()">${open?'收起':'逐句'}</button>
+      </div>
+      ${open?`<div style="margin-top:10px">${g.items.map((x,i)=>`<div class="fline" style="margin-bottom:5px">${listenBlind?'••••••••':esc(x)} <button class="icon-btn" style="padding:2px 7px" onclick="listenSpeakAt(listenTab,'${g.id}',${i})">♫</button><button class="icon-btn alt" style="padding:2px 7px" onclick="shadow(listenGroup(listenTab).find(y=>y.id==='${g.id}').items[${i}])">◉</button></div>`).join('')}
+        ${g.zh?`<div class="safe-note" style="margin-top:8px">${esc(g.zh)}</div>`:''}
+        ${g.words?`<div style="font-size:11px;color:var(--pink2);font-weight:700;margin-top:8px">重点语块：${g.words.map(esc).join(' · ')}</div>`:''}</div>`:''}
+    </div>`;
+  }).join('');
+}
+renderListen();
 loadVoices();initVoiceUI();
 if('speechSynthesis' in window){window.speechSynthesis.addEventListener('voiceschanged',loadVoices);setTimeout(loadVoices,1200);}
 if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));}
