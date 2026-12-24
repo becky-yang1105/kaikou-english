@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="开口">
+<meta name="theme-color" content="#FFF6FA">
+<meta name="description" content="开口 · 成人零基础英语，和 AI 练出听说写流利">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="stylesheet" href="styles.css">
+<title>开口 · 和 AI 练出流利英语</title>
+</head>
+<body>
+<div class="app">
+  <header class="head">
+    <div class="head-logo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5z"/><path d="M12 11.2c-1.6-2.2-4.3-1-4.3 1 0 1.7 2.3 3.2 4.3 4.4 2-1.2 4.3-2.7 4.3-4.4 0-2-2.7-3.2-4.3-1z" fill="currentColor" stroke="none"/></svg></div>
+    <div><div class="head-title">开口</div><div class="head-sub" id="headSub">和 AI 练，不害怕</div></div>
+    <div class="head-right"><span class="chip-status" id="phaseChip">第 1 阶段</span></div>
+  </header>
+
+  <main class="body">
+    <!-- 今日 -->
+    <section class="view active" id="v-today">
+      <div class="hero">
+        <div class="hero-txt">
+          <span class="hero-k" id="heroK">今日场景 · 酒店入住</span>
+          <h2 id="heroTitle">今天 15 分钟，全和 AI 练</h2>
+          <p id="heroDesc">先装 5 句能用的话，再和小桃演一遍，最后写封英文邮件给它——零压力、零真人、零红叉。</p>
+          <div class="btn-row">
+            <button class="btn btn-primary" onclick="go('chat')">开始 AI 演习</button>
+            <button class="btn btn-white" onclick="go('mail')">练一封邮件</button>
+          </div>
+        </div>
+        <div class="hero-art"><svg viewBox="0 0 100 100" width="100%" fill="none"><rect x="10" y="18" width="80" height="66" rx="16" fill="#fff" stroke="#F5C9DF" stroke-width="1.5"/><rect x="20" y="30" width="60" height="10" rx="5" fill="#FCE7F3"/><circle cx="32" cy="35" r="2.5" fill="#F472B6"/><circle cx="40" cy="35" r="2.5" fill="#F6C96B"/><rect x="20" y="48" width="28" height="26" rx="8" fill="#F3EEFF"/><path d="M34 55c-4 0-6 2-6 6v8h12v-8c0-4-2-6-6-6z" fill="#B9A7F5"/><rect x="55" y="49" width="26" height="20" rx="6" fill="#FCE7F3"/><path d="M60 56h16M60 62h10" stroke="#F472B6" stroke-width="2" stroke-linecap="round"/><circle cx="84" cy="18" r="10" fill="#FFE1EE" stroke="#F5C9DF"/><path d="M80 18l3 3 5-5" stroke="#F472B6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      </div>
+
+      <div class="card phase-card">
+        <div class="phase-top"><b id="phaseTitle">第 1 阶段 · 能活下来</b><span style="color:var(--muted)" id="phaseCount">0 / 8 场景</span></div>
+        <div class="bar"><i id="phaseBar" style="width:0%"></i></div>
+        <div class="phase-grid" id="phaseGrid"></div>
+      </div>
+
+      <div class="sec"><h3><span class="heart">♥</span> 今日 15 分钟闭环</h3><small>点步骤看做法</small></div>
+      <div class="card" style="padding:13px 14px">
+        <div class="step-tabs" id="stepTabs"></div>
+        <div class="step-box" id="stepBox"></div>
+      </div>
+
+      <div class="sec"><h3><span class="heart">♥</span> 今日 5 个语块</h3><small>先听后读，读三遍</small></div>
+      <div class="chunk-list" id="todayChunks"></div>
+    </section>
+
+    <!-- 演习 -->
+    <section class="view" id="v-chat">
+      <div class="sec" style="margin-top:2px"><h3><span class="heart">♥</span> 30 个场景演习</h3><small id="sceneProgress">已练 0 / 30</small></div>
+      <div class="scene-row" id="sceneFilter"></div>
+      <div class="scene-row" id="sceneList"></div>
+      <div class="card chat-card">
+        <div class="chat-head">
+          <div class="ava">桃</div>
+          <div><div class="nm" id="chatTitle">小桃 · 前台 Luna</div><div class="sb" id="chatSub">零羞耻练习场 · 不打断不纠错</div></div>
+          <div class="rt"><button class="mini" id="voiceChatBtn" onclick="toggleVoiceChat()">◎ 语音对话</button><button class="mini" id="vLangBtn" onclick="toggleVoiceLang()">EN</button><button class="mini" onclick="openVoice()">♫ 音色</button><button class="mini" onclick="finishChat()">结束</button></div>
+        </div>
+        <div class="chat-body" id="chatBody"></div>
+        <div class="chat-foot">
+          <div class="rescue-row" id="rescueRow"></div>
+          <div class="help-row">
+            <button class="help-btn" onclick="openHelp()">✎ 这句怎么说？中文 → 三档英文</button>
+            <button class="help-btn ghost" onclick="openMyWords()">♥ 我的词卡 <span id="myWordCount">0</span></button>
+          </div>
+          <div class="inrow">
+            <button class="mic" id="micBtn" onclick="toggleMic()" aria-label="点一下开始说话"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/></svg></button>
+            <input id="chatInput" placeholder="点麦克风说，或直接打字…" onkeydown="if(event.key==='Enter')sendChat()">
+            <button class="send" onclick="sendChat()">➤</button>
+          </div>
+          <div class="voice-status" id="voiceStatus" style="display:none"></div>
+          <div style="font-size:10px;color:var(--muted);margin-top:6px">点麦克风/「语音对话」就能用说的 · 不支持时可用键盘自带麦克风听写 · 绝不扣分</div>
+        </div>
+      </div>
+      <div class="sec"><h3><span class="heart">♥</span> 今日要复习的句子</h3><small>间隔复现</small></div>
+      <div class="card" style="padding:12px 14px" id="miniReview"></div>
+    </section>
+
+    <!-- 邮件 -->
+    <section class="view" id="v-mail">
+      <div class="sec" style="margin-top:2px"><h3><span class="heart">♥</span> 和 AI 聊一封英文邮件</h3><small>不发给真人</small></div>
+      <div class="card" style="padding:14px 15px;margin-bottom:12px">
+        <div style="font-size:12px;font-weight:700;margin-bottom:8px">1. 用中文写你想说的话</div>
+        <div class="topic-row" id="topicRow"></div>
+        <textarea class="draft" id="draftInput"></textarea>
+        <div class="btn-row"><button class="btn btn-primary btn-sm" onclick="upgradeDraft()">让小桃升级成 3 档英文</button><button class="btn btn-white btn-sm" onclick="readDraft()">读给我听</button></div>
+        <div id="tierArea" style="margin-top:12px"><div class="empty">点升级，得到「能懂 / 自然 / 地道」三档表达</div></div>
+      </div>
+      <div class="card" style="padding:14px 15px">
+        <div style="font-size:12px;font-weight:700;margin-bottom:10px">2. 挑一档「发给 AI」，看它怎么回信</div>
+        <div id="mailThread"><div class="empty">还没发信哦～ 左边挑一档试试</div></div>
+        <div id="mailReply" style="display:none">
+          <div class="rescue-row" id="mailQuick"></div>
+          <div class="inrow"><input id="mailReplyInput" placeholder="回 AI 一句英文…" onkeydown="if(event.key==='Enter')sendMailReply()"><button class="send" onclick="sendMailReply()">➤</button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 能力 -->
+    <section class="view" id="v-map">
+      <div class="sec" style="margin-top:2px"><h3><span class="heart">♥</span> 能力地图</h3><small id="mapCount">0 / 24</small></div>
+      <div class="card" style="padding:13px 15px;margin-bottom:12px"><div class="phase-top"><b>已点亮 <span id="abilityCount" style="color:var(--pink2)">0</span> 项能力</b><span style="color:var(--muted)">断一天不清零</span></div><div class="bar"><i id="abilityBar" style="width:0%"></i></div></div>
+      <div class="grid2" id="abilityGrid"></div>
+    </section>
+
+    <!-- 我的 -->
+    <section class="view" id="v-me">
+      <div class="sec" style="margin-top:2px"><h3><span class="heart">♥</span> 今日必复习</h3><small>听后复述，不刷选择题</small></div>
+      <div class="review" id="reviewCard"></div>
+
+      <div class="sec"><h3><span class="heart">♥</span> 我卡过的词</h3><small>只长出来的，不硬塞</small></div>
+      <div class="card" style="padding:12px 14px" id="myWordsBox"></div>
+
+      <div class="sec"><h3><span class="heart">♥</span> 150 个高频语块</h3><small id="chunkStat">已收藏 0</small></div>
+      <div class="scene-row" id="chunkFilter"></div>
+      <div class="chunk-list" id="chunkBank"></div>
+
+      <div class="sec"><h3><span class="heart">♥</span> 安装到 iPhone</h3><small>像原生 App 一样全屏</small></div>
+      <div class="install">
+        <div style="font-weight:700;font-size:13px">添加到主屏幕（无需 App Store）</div>
+        <ol>
+          <li>用 <b>Safari</b> 打开本应用的网址</li>
+          <li>点底部「分享」图标（方框带向上箭头）</li>
+          <li>下滑选「<b>添加到主屏幕</b>」→ 点「添加」</li>
+          <li>回到主屏幕，点「开口」图标即可全屏运行，离线也能打开</li>
+        </ol>
+        <div class="btn-row"><button class="btn btn-soft btn-sm" onclick="openVoice()">♫ 发音与语音包设置</button><button class="btn btn-white btn-sm" onclick="openMini()">2 分钟保底模式</button></div>
+      </div>
+
+      <div class="sec"><h3><span class="heart">♥</span> 小桃的记忆与数据</h3></div>
+      <div class="memory"><b>小桃记得关于你</b>· 在做项目汇报，常需要「说明进度」「请求确认」<br>· 常出差旅行，怕值机和点餐听不懂<br>· 不喜欢被当场纠错，所以对话中从不打断你<br>· 断一天不会清零，太累时只用 2 分钟保底</div>
+      <div class="btn-row">
+        <button class="btn btn-white btn-sm" onclick="exportData()">导出学习备份</button>
+        <button class="btn btn-white btn-sm" onclick="document.getElementById('importFile').click()">导入备份</button>
+        <input type="file" id="importFile" accept="application/json" style="display:none" onchange="importData(event)">
+      </div>
+      <div class="footer">开口 · 每天 15 分钟，和 AI 练出流利英语 ♥</div>
+    </section>
+  </main>
+
+  <nav class="tabbar" id="tabbar">
+    <button class="tab active" data-v="today"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l1.9 5.8H20l-4.9 3.6 1.9 5.8L12 14.6 7 18.2l1.9-5.8L4 8.8h6.1z"/></svg>今日</button>
+    <button class="tab" data-v="chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 11.5a8.5 8.5 0 0 1-12.5 7.5L3 21l1.9-5.5A8.5 8.5 0 1 1 21 11.5z"/></svg>演习</button>
+    <button class="tab" data-v="mail"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>邮件</button>
+    <button class="tab" data-v="map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14"/><path d="M8 10h8M8 14h5"/></svg>能力</button>
+    <button class="tab" data-v="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg>我的</button>
+  </nav>
+</div>
+<div class="mask" id="mask"><div class="modal" id="modalBox"></div></div>
+<div class="toast" id="toast"></div>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
