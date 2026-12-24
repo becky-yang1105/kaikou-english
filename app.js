@@ -3,7 +3,7 @@ const KEY='kaikou_v1';
 const todayStr=()=>{const d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();};
 let S=load();
 function load(){
-  let s={date:todayStr(),doneScenarios:[],abilities:['开口说第一句英文','点一杯咖啡','餐厅点餐买单','发一条英文消息','用救命句活下来'],saved:[],myWords:[],srs:{},doneSteps:[],spokenTotal:0,days:12,voiceMode:'cloud',chosenVoice:'',voiceLang:'en-US',topic:0,reviewed:0,pendingPhrase:''};
+  let s={date:todayStr(),doneScenarios:[],abilities:['开口说第一句英文','点一杯咖啡','餐厅点餐买单','发一条英文消息','用救命句活下来'],saved:[],myWords:[],srs:{},doneSteps:[],spokenTotal:0,days:12,voiceMode:'cloud',chosenVoice:'',voiceManual:false,voiceLang:'en-US',topic:0,reviewed:0,pendingPhrase:''};
   try{const r=JSON.parse(localStorage.getItem(KEY)||'null');if(r)s=Object.assign(s,r);}catch(e){}
   if(s.date!==todayStr()){s.date=todayStr();s.doneSteps=[];s.reviewed=0;}
   return s;
@@ -58,10 +58,19 @@ function unlockAudio(){
 }
 document.addEventListener('touchstart',unlockAudio,{once:true,passive:true});
 document.addEventListener('click',unlockAudio,{once:true});
+function voiceQuality(v){
+  const n=(v&&v.name)||'';
+  if(/Premium/i.test(n))return {tag:'高级',score:160};
+  if(/Enhanced/i.test(n))return {tag:'增强',score:130};
+  if(/Natural|Neural/i.test(n))return {tag:'自然',score:110};
+  if(/Siri/i.test(n))return {tag:'Siri',score:95};
+  if(/Aria|Jenny|Guy|Zira|Google US English|Microsoft|Samantha|Ava|Allie|Zoe|Serena|Emma/i.test(n))return {tag:'标准',score:45};
+  return {tag:'标准',score:20};
+}
 function scoreVoice(v){
   let s=/^en-US/i.test(v.lang)?100:(/^en-GB/i.test(v.lang)?60:(/^en/i.test(v.lang)?30:0));
-  if(/Natural|Online|Enhanced|Premium|Aria|Jenny|Zira|Guy|Google US English|Samantha|Ava|Allie|Microsoft/i.test(v.name))s+=25;
-  if(/Huihui|Yaoyao|Kangkang|Chinese|中文|普通话| Tingting|Mei-Jia/i.test(v.name))s-=200;
+  s+=voiceQuality(v).score;
+  if(/Huihui|Yaoyao|Kangkang|Chinese|中文|普通话| Tingting|Mei-Jia/i.test(v.name))s-=400;
   return s;
 }
 function loadVoices(){
@@ -69,22 +78,28 @@ function loadVoices(){
   const all=window.speechSynthesis.getVoices()||[];
   enVoices=all.filter(v=>/^en([-_]|$)/i.test(v.lang)&&scoreVoice(v)>0).sort((a,b)=>scoreVoice(b)-scoreVoice(a));
   if(S.chosenVoice&&!enVoices.some(v=>v.name===S.chosenVoice))S.chosenVoice='';
+  // 未手动指定时，自动优选已下载的最高质量音色（下载 Premium 后点「重新检测」即生效）
+  if(!S.voiceManual&&enVoices.length)S.chosenVoice=enVoices[0].name;
   const b=$('voiceBtn');
-  if(b){const c=enVoices.find(v=>v.name===S.chosenVoice)||enVoices[0];b.textContent=isIOS?'♫ 本机英文':(S.voiceMode==='cloud'?'♫ 美式云端':(c?'♫ '+c.name.replace(/^Microsoft\s+/i,'').slice(0,12):'⚠ 无英文音色'));}
+  if(b){
+    const c=enVoices.find(v=>v.name===S.chosenVoice)||enVoices[0];
+    const q=c?voiceQuality(c).tag:'';
+    b.textContent=isIOS?(q==='高级'||q==='增强'||q==='自然'?'♫ '+q+'英文':'♫ 本机英文'):(S.voiceMode==='cloud'?'♫ 美式云端':(c?'♫ '+c.name.replace(/^Microsoft\s+/i,'').slice(0,12):'⚠ 无英文音色'));
+  }
 }
-function makeUtterance(clean,rate){
+function makeUtterance(clean,rate,overrideVoice){
   const u=new SpeechSynthesisUtterance(clean);
-  const v=enVoices.find(x=>x.name===S.chosenVoice)||enVoices[0];
+  const v=overrideVoice||enVoices.find(x=>x.name===S.chosenVoice)||enVoices[0];
   if(v){u.voice=v;u.lang=v.lang;}else u.lang='en-US';
   u.rate=rate;u.pitch=1;
   return u;
 }
-function speakLocal(clean,rate){
+function speakLocal(clean,rate,overrideVoice){
   if(!('speechSynthesis' in window)){toast('当前浏览器不支持朗读');return;}
   if(!enVoices.length)loadVoices();
   try{
     window.speechSynthesis.cancel();
-    const u=makeUtterance(clean,rate);
+    const u=makeUtterance(clean,rate,overrideVoice);
     let started=false,finished=false,retried=false;
     const done=()=>{if(finished)return;finished=true;notifySpeakDone();};
     u.onstart=()=>{started=true;};
@@ -94,7 +109,7 @@ function speakLocal(clean,rate){
       if(finished||started||retried)return;
       if(window.speechSynthesis.speaking||window.speechSynthesis.pending)return;
       retried=true;
-      try{const u2=makeUtterance(clean,rate);u2.onend=done;u2.onerror=done;window.speechSynthesis.speak(u2);}catch(e){}
+      try{const u2=makeUtterance(clean,rate,overrideVoice);u2.onend=done;u2.onerror=done;window.speechSynthesis.speak(u2);}catch(e){}
     },900);
   }catch(e){toast('朗读启动失败，点右上角「♫ 音色」检查一下');}
 }
@@ -147,20 +162,28 @@ function speakQueue(texts,i=0){
   speak(texts[i]);
   queueTimer=setTimeout(next,3000);
 }
+function tryVoice(n){
+  const v=enVoices.find(x=>x.name===n);
+  if(v)speakLocal(normalize('Here is your key card. Breakfast is from seven to ten.'),0.92,v);
+}
 function openVoice(){
   loadVoices();
   const cur=enVoices.find(v=>v.name===S.chosenVoice)||enVoices[0];
-  const list=enVoices.length?enVoices.slice(0,10).map(v=>`<div class="fline" style="display:flex;align-items:center;justify-content:space-between;gap:6px"><span>${v.name}<br><small style="color:var(--muted)">${v.lang}</small></span><span style="display:flex;gap:5px;flex-shrink:0"><button class="icon-btn" onclick="speak('Here is your key card. Breakfast is from seven to ten.',0.9)">试听</button><button class="btn ${v.name===(cur&&cur.name)?'btn-primary':'btn-white'} btn-sm" onclick="pickVoice('${v.name.replace(/'/g,"\\'")}')">${v.name===(cur&&cur.name)?'使用中':'选用'}</button></span></div>`).join(''):'<div class="safe-note"><b>本机还没有英文语音包</b>「美式云端音色」可直接使用；若想离线朗读，按下面步骤给 iPhone / Windows 添加英语语音。</div>';
+  const high=cur&&/Premium|Enhanced|Natural|Neural/i.test(cur.name);
+  const list=enVoices.length?enVoices.slice(0,14).map(v=>{
+    const q=voiceQuality(v);
+    return `<div class="fline" style="display:flex;align-items:center;justify-content:space-between;gap:6px"><span>${v.name} ${q.tag!=='标准'?`<b style="color:var(--pink2);font-size:10px">${q.tag}</b>`:''}<br><small style="color:var(--muted)">${v.lang}</small></span><span style="display:flex;gap:5px;flex-shrink:0"><button class="icon-btn" onclick="tryVoice('${v.name.replace(/'/g,"\\'")}')">试听</button><button class="btn ${v.name===(cur&&cur.name)?'btn-primary':'btn-white'} btn-sm" onclick="pickVoice('${v.name.replace(/'/g,"\\'")}')">${v.name===(cur&&cur.name)?'使用中':'选用'}</button></span></div>`;
+  }).join(''):'<div class="safe-note"><b>本机还没有英文语音包</b>「美式云端音色」可直接使用；若想离线朗读，按下面步骤给 iPhone / Windows 添加英语语音。</div>';
   openModal(`<button class="mclose" onclick="closeM()">×</button><h3>小桃的发音音色 ♥</h3><p class="msub">数字和时间自动转成英文单词：7 to 10 → seven to ten</p>
-    ${isIOS?`<div class="safe-note" style="margin-bottom:12px"><b>iPhone 已启用系统英文音色</b>点任意小喇叭即刻出声，不需要联网等待。若完全无声，请确认手机未静音，并到「设置 → 辅助功能 → 朗读内容 → 声音」下载「英语（美国）」音色后点下方重新检测。</div>`:''}
+    ${isIOS?`<div class="safe-note" style="margin-bottom:12px"><b>${high?'已用上高质量音色':'当前是精简版音色，听起来会偏机械'}</b>${high?`正在使用「${cur.name}」，离线即时出声，不用联网等待。`:`到「设置 → 无障碍 → 阅读与朗读 → 声音」（繁体界面：輔助使用 → 閱讀與朗讀；iOS 18 及更早叫「朗读内容」）→ 英语（美国），免费下载 <b>Ava / Zoe（Premium 高级）</b> 或 <b>Samantha / Serena（Enhanced 增强）</b>，下载完回来点下方「重新检测音色」就会自动换上。`}</div>`:''}
     ${!isIOS?`<div class="tier" style="${S.voiceMode==='cloud'?'border-color:var(--pink);background:var(--pink-pale)':''}"><div class="tier-head"><span class="badge b">推荐 · 默认</span><span class="tier-note">美式自然发音，需联网</span></div><div class="tier-en" style="font-size:12px;margin-bottom:7px">美式云端自然音色</div><div class="btn-row" style="margin-top:0"><button class="icon-btn" onclick="speak('Here is your key card. Breakfast is from seven to ten.',0.9)">♫ 试听 7 to 10</button><button class="btn ${S.voiceMode==='cloud'?'btn-primary':'btn-white'} btn-sm" onclick="setVoiceMode('cloud')">${S.voiceMode==='cloud'?'使用中':'选用'}</button></div></div>`:''}
-    <div style="font-size:12px;font-weight:700;margin:13px 0 7px">本机英文音色（${isIOS?'默认 · 即时':'离线'}）</div><div style="max-height:170px;overflow-y:auto">${list}</div>
+    <div style="font-size:12px;font-weight:700;margin:13px 0 7px">本机英文音色（${isIOS?'自动优选最高质量':'离线'}）</div><div style="max-height:190px;overflow-y:auto">${list}</div>
     <div style="font-size:12px;font-weight:700;margin:13px 0 6px">添加英语语音包</div>
-    <div class="fline" style="font-size:11px;line-height:1.8"><b>iPhone：</b>设置 → 辅助功能 → 朗读内容 → 声音 → 下载「英语（美国）」增强/自然音色<br><b>Windows：</b><a href="ms-settings:speech">点此打开语音设置</a> → 添加语音 → 英语（美国）→ 安装</div>
+    <div class="fline" style="font-size:11px;line-height:1.8"><b>iPhone：</b>设置 → 无障碍 → 阅读与朗读 → 声音 → 英语（美国）→ 下载 Premium / Enhanced 音色（100–400MB，建议 Wi-Fi）<br><b>Windows：</b><a href="ms-settings:speech">点此打开语音设置</a> → 添加语音 → 英语（美国）→ 安装</div>
     <div class="btn-row"><button class="btn btn-primary btn-sm" onclick="speak('Here is your key card. Breakfast is from seven to ten.',0.9)">♫ 测试一下 7 to 10</button><button class="btn btn-white btn-sm" onclick="loadVoices();openVoice();toast('已重新检测音色')">重新检测音色</button></div>`);
 }
 function setVoiceMode(m){S.voiceMode=m;save();loadVoices();toast(m==='cloud'?'已切换美式云端音色 ♥':'已切换本机英文音色 ♥');openVoice();}
-function pickVoice(n){S.chosenVoice=n;S.voiceMode='local';save();loadVoices();toast('已切换本机英文音色 ♥');openVoice();}
+function pickVoice(n){S.chosenVoice=n;S.voiceMode='local';S.voiceManual=true;save();loadVoices();toast('已切换本机英文音色 ♥');openVoice();}
 function shadow(text){
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR){speak(text,0.78);toast('先听慢速版，跟着读三遍就很好～');return;}
