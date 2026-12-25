@@ -3,7 +3,7 @@ const KEY='kaikou_v1';
 const todayStr=()=>{const d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();};
 let S=load();
 function load(){
-  let s={date:todayStr(),doneScenarios:[],abilities:['开口说第一句英文','点一杯咖啡','餐厅点餐买单','发一条英文消息','用救命句活下来'],saved:[],myWords:[],srs:{},doneSteps:[],spokenTotal:0,days:12,voiceMode:'cloud',chosenVoice:'',voiceManual:false,voiceLang:'en-US',topic:0,reviewed:0,pendingPhrase:''};
+  let s={date:todayStr(),doneScenarios:[],abilities:['开口说第一句英文','点一杯咖啡','餐厅点餐买单','发一条英文消息','用救命句活下来'],saved:[],myWords:[],srs:{},doneSteps:[],spokenTotal:0,daily:{},days:12,voiceMode:'cloud',chosenVoice:'',voiceManual:false,voiceLang:'en-US',topic:0,reviewed:0,pendingPhrase:''};
   try{const r=JSON.parse(localStorage.getItem(KEY)||'null');if(r)s=Object.assign(s,r);}catch(e){}
   if(s.date!==todayStr()){s.date=todayStr();s.doneSteps=[];s.reviewed=0;}
   return s;
@@ -17,12 +17,12 @@ function go(v){
   document.querySelectorAll('.view').forEach(x=>x.classList.toggle('active',x.id==='v-'+v));
   document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x.dataset.v===v));
   window.scrollTo({top:0,behavior:'smooth'});
-  if(v==='me'){renderBank();renderReview();renderMyWordsBox();}
+  if(v==='me'){renderBank();renderReview();renderMyWordsBox();renderGrowth();}
   if(v==='map')renderMap();
 }
 document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>go(b.dataset.v));
 function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/'/g,'&#39;');}
-function jsStr(s){return String(s||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\r?\n/g,' ');}
+function jsStr(s){return esc(String(s||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\r?\n/g,' '));}
 function keyArg(k){return typeof k==='number'?String(k):"'"+jsStr(k)+"'";}
 function isZh(s){return /[\u4e00-\u9fa5]/.test(s||'');}
 
@@ -47,6 +47,9 @@ function normalize(text){
     .replace(/\b([ap])\.?m\.?\b/gi,(_,x)=>x.toUpperCase()+' M');
 }
 let enVoices=[],fallbackFired=false;
+let listenState={items:[],title:'',rate:0.92,blind:false,idx:0,playing:false,token:0,timer:null};
+let listenAudio=null,listenSpeakToken=0;
+let listenTab='今日磨耳朵',listenBlind=false,listenOpenId='';
 const isIOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const cloudAudio=new Audio();
 cloudAudio.setAttribute('playsinline','');
@@ -129,8 +132,7 @@ function speak(text,rate=0.92){
     ];
     try{
       cloudAudio.pause();
-      const prevEnded=cloudAudio.onended;
-      cloudAudio.onended=()=>{if(typeof prevEnded==='function')prevEnded();notifySpeakDone();};
+      cloudAudio.onended=()=>notifySpeakDone();
       const tryUrl=i=>{
         if(i>=urls.length){if(!fallbackFired){fallbackFired=true;speakLocal(clean,rate);}return;}
         let done=false,started=false,loadTimer=null;
@@ -175,7 +177,7 @@ function openVoice(){
   const cur=enVoices.find(v=>v.name===S.chosenVoice)||enVoices[0];
   const list=enVoices.length?enVoices.slice(0,14).map(v=>{
     const q=voiceQuality(v);
-    return `<div class="fline" style="display:flex;align-items:center;justify-content:space-between;gap:6px"><span>${v.name} ${q.tag!=='标准'?`<b style="color:var(--pink2);font-size:10px">${q.tag}</b>`:''}<br><small style="color:var(--muted)">${v.lang}</small></span><span style="display:flex;gap:5px;flex-shrink:0"><button class="icon-btn" onclick="tryVoice('${v.name.replace(/'/g,"\\'")}')">试听</button><button class="btn ${v.name===(cur&&cur.name)?'btn-primary':'btn-white'} btn-sm" onclick="pickVoice('${v.name.replace(/'/g,"\\'")}')">${v.name===(cur&&cur.name)?'使用中':'选用'}</button></span></div>`;
+    return `<div class="fline" style="display:flex;align-items:center;justify-content:space-between;gap:6px"><span>${v.name} ${q.tag!=='标准'?`<b style="color:var(--pink2);font-size:10px">${q.tag}</b>`:''}<br><small style="color:var(--muted)">${v.lang}</small></span><span style="display:flex;gap:5px;flex-shrink:0"><button class="icon-btn" onclick="tryVoice('${jsStr(v.name)}')">试听</button><button class="btn ${v.name===(cur&&cur.name)?'btn-primary':'btn-white'} btn-sm" onclick="pickVoice('${jsStr(v.name)}')">${v.name===(cur&&cur.name)?'使用中':'选用'}</button></span></div>`;
   }).join(''):'<div class="safe-note"><b>本机还没有英文语音包</b>「在线自然音」可直接使用；若想离线朗读，按下面步骤给 iPhone / Windows 添加英语语音。</div>';
   openModal(`<button class="mclose" onclick="closeM()">×</button><h3>小桃的发音音色 ♥</h3><p class="msub">数字和时间自动转成英文单词：7 to 10 → seven to ten</p>
     ${isIOS?`<div class="safe-note" style="margin-bottom:12px"><b>${S.voiceMode==='cloud'?'当前使用在线自然音（推荐）':'当前使用系统离线音'}</b>${S.voiceMode==='cloud'?'联网播放更自然的云端美式发音，比 iPhone 预装的精简音色顺耳；没网或想即时出声时，可切到下方「本机英文音色」。':'离线即时出声、不耗流量。注意：iOS 网页只能读取系统预装音色，你在系统里下载的高级音色（Premium/Enhanced）仅供原生 App 与「朗读屏幕」使用，本应用读不到。'}</div>`:''}
@@ -192,20 +194,37 @@ function shadow(text){
   if(!SR){speak(text,0.78);toast('先听慢速版，跟着读三遍就很好～');return;}
   const r=new SR();r.lang='en-US';r.interimResults=false;
   toast('在听你说啦，放轻松～');
-  r.onresult=e=>{const said=e.results[0][0].transcript;openModal(`<button class="mclose" onclick="closeM()">×</button><h3>说得很棒 ♥</h3><p class="msub">小桃不打分，只帮你听见自己</p><div class="fline">你刚才说的：<b>${said}</b></div><div class="fline">可以这样读：<b>${text}</b></div><button class="btn btn-primary" onclick="closeM();speak('${text.replace(/'/g,"\\'")}',0.9)">再听一遍标准发音</button>`);};
+  r.onresult=e=>{const said=e.results[0][0].transcript;openModal(`<button class="mclose" onclick="closeM()">×</button><h3>说得很棒 ♥</h3><p class="msub">小桃不打分，只帮你听见自己</p><div class="fline">你刚才说的：<b>${said}</b></div><div class="fline">可以这样读：<b>${text}</b></div><button class="btn btn-primary" onclick="closeM();speak('${jsStr(text)}',0.9)">再听一遍标准发音</button>`);};
   r.onerror=()=>toast('没听清也没关系，跟着读三遍就算完成～');
   r.start();
 }
 
 /* ============ 语音对话：说英文直接聊 · 说中文自动补词 ============ */
 const SR_API=window.SpeechRecognition||window.webkitSpeechRecognition;
-let recog=null,recording=false,voiceAuto=false,voiceAutoTimer=null,voiceFinal='';
+let recog=null,recording=false,starting=false,voiceAuto=false,voiceAutoTimer=null,voiceFinal='';
 function srSupported(){return !!SR_API;}
+function focusKeyboardDictation(){
+  const inp=$('chatInput');if(inp)inp.focus();
+  toast('点键盘左下角「🎙」开始说，说完点发送 ♥');
+}
+function micPermissionGuide(){
+  openModal(`<button class="mclose" onclick="closeM()">×</button><h3>先允许麦克风 ♥</h3><p class="msub">iPhone 需要给这个网页开麦克风，才能录音和小桃说话</p>
+    <div class="fline" style="font-size:12px;line-height:1.9"><b>在 Safari 里：</b>点地址栏左侧「Aa / 大小」→「网站设置」→「麦克风」→「允许」，然后刷新页面<br><b>或者：</b>iPhone「设置 → Safari 浏览器 → 麦克风」→ 允许<br><b>如果是在主屏幕图标里打开：</b>先在 Safari 打开本页授权，再回主屏幕使用</div>
+    <div class="safe-note" style="margin-top:10px">不想授权也没关系，用 iPhone 键盘自带的 🎙 听写一样能全语音对话，稳定不掉线。</div>
+    <div class="btn-row"><button class="btn btn-primary btn-sm" onclick="closeM();focusKeyboardDictation()">✎ 改用键盘听写</button><button class="btn btn-white btn-sm" onclick="closeM();location.reload()">已授权，刷新重试</button></div>`);
+}
 function voiceGuide(){
   openModal(`<button class="mclose" onclick="closeM()">×</button><h3>用说的和小桃聊 ♥</h3><p class="msub">当前浏览器没开放应用内语音识别，用手机自带听写一样能全语音对话</p>
     <div class="safe-note" style="margin-bottom:12px"><b>iPhone 最稳的做法</b>点下方输入框 → 键盘左下角「麦克风」→ 直接说英文（或说中文，小桃给三档英文）→ 点发送。不用装任何东西，也不受限。</div>
     <div class="fline">① 点输入框，调出键盘<br>② 点键盘上的「🎙 听写」按钮开始说<br>③ 说完点右下角「发送」</div>
-    <div class="btn-row"><button class="btn btn-primary btn-sm" onclick="closeM();$('chatInput').focus()">好，去说话</button></div>`);
+    <div class="btn-row"><button class="btn btn-primary btn-sm" onclick="closeM();focusKeyboardDictation()">好，去说话</button></div>`);
+}
+function showMicPrompt(){
+  const st=$('voiceStatus');
+  if(st&&voiceAuto){
+    st.style.display='flex';
+    st.innerHTML='<span class="wave"><i></i><i></i><i></i></span><button class="mini on" style="border:none;background:transparent;color:inherit;font-weight:700;padding:0" onclick="startRecog()">🎤 点一下继续说</button>';
+  }
 }
 function setVoiceUI(on,text){
   const btn=$('micBtn'),st=$('voiceStatus');
@@ -217,12 +236,14 @@ function setVoiceUI(on,text){
 }
 function stopRecog(silent){
   if(recog){try{recog.onend=null;recog.onerror=null;recog.abort();}catch(e){}recog=null;}
-  recording=false;voiceFinal='';
+  recording=false;starting=false;voiceFinal='';
   if(!silent)setVoiceUI(false,'');
 }
 function startRecog(){
   if(!srSupported()){voiceGuide();return false;}
+  if(starting||recording)return false;
   stopRecog(true);
+  starting=true;
   try{
     const r=new SR_API();
     recog=r;
@@ -230,7 +251,7 @@ function startRecog(){
     r.continuous=false;
     r.interimResults=true;
     r.maxAlternatives=1;
-    r.onstart=()=>{recording=true;setVoiceUI(true,'');};
+    r.onstart=()=>{starting=false;recording=true;setVoiceUI(true,'');};
     r.onresult=e=>{
       let fin='',tmp='';
       for(let i=0;i<e.results.length;i++){
@@ -242,19 +263,23 @@ function startRecog(){
     };
     r.onerror=e=>{
       const code=e&&e.error;
-      recording=false;setVoiceUI(false,'');
+      starting=false;recording=false;setVoiceUI(false,'');
       if(code==='not-allowed'||code==='service-not-allowed'){
         voiceAuto=false;syncVoiceChatBtn();
-        toast('需要允许麦克风权限，或改用键盘自带听写 ♥');
-      }else if(code==='no-speech')toast('没听见声音，再点一次麦克风试试～');
+        toast('需要允许麦克风权限 ♥');
+        micPermissionGuide();
+        return;
+      }
+      if(code==='no-speech')toast('没听见声音，再点一次麦克风试试～');
       else if(code==='network')toast('语音识别需要联网，可改用键盘听写');
       else if(code==='audio-capture')toast('没找到麦克风，检查一下设备～');
       else toast('这次没听清，再说一次就好～');
       if(code==='aborted')return;
-      scheduleAutoListen();
+      if(voiceAuto&&!isIOS)scheduleAutoListen();
+      else if(voiceAuto)showMicPrompt();
     };
     r.onend=()=>{
-      recording=false;
+      starting=false;recording=false;
       const txt=(voiceFinal||'').trim();
       voiceFinal='';setVoiceUI(false,'');
       if(txt){
@@ -266,13 +291,17 @@ function startRecog(){
           $('chatInput').value=txt;
           sendChat();
         }
-      }else scheduleAutoListen();
+      }else if(voiceAuto&&!isIOS)scheduleAutoListen();
+      else if(voiceAuto)showMicPrompt();
     };
     r.start();
     return true;
-  }catch(e){toast('语音启动失败，试试键盘麦克风听写～');voiceGuide();return false;}
+  }catch(e){
+    starting=false;recording=false;
+    toast('语音启动失败，试试键盘麦克风听写～');voiceGuide();return false;
+  }
 }
-function toggleMic(){if(recording)stopRecog();else startRecog();}
+function toggleMic(){if(recording||starting)stopRecog();else startRecog();}
 function syncVoiceChatBtn(){
   const b=$('voiceChatBtn');
   if(b){b.classList.toggle('on',voiceAuto);b.textContent=voiceAuto?'● 语音中':'◎ 语音对话';}
@@ -287,7 +316,7 @@ function toggleVoiceChat(){
   voiceAuto=!voiceAuto;
   syncVoiceChatBtn();
   if(voiceAuto){
-    toast('免手语音对话已开启：小桃说完会自动听你说 ♥');
+    toast(isIOS?'语音对话已开启：小桃说完点「🎤 继续说」就能接着聊 ♥':'免手语音对话已开启：小桃说完会自动听你说 ♥');
     startRecog();
   }else{
     clearTimeout(voiceAutoTimer);stopRecog();
@@ -295,12 +324,13 @@ function toggleVoiceChat(){
   }
 }
 function scheduleAutoListen(){
+  if(isIOS){showMicPrompt();return;}
   clearTimeout(voiceAutoTimer);
   if(!voiceAuto||recording)return;
   const mask=$('mask');if(mask&&mask.classList.contains('show'))return;
   voiceAutoTimer=setTimeout(()=>{if(voiceAuto&&!recording)startRecog();},700);
 }
-function notifySpeakDone(){if(voiceAuto&&!recording)scheduleAutoListen();}
+function notifySpeakDone(){if(voiceAuto&&!recording){if(isIOS)showMicPrompt();else scheduleAutoListen();}}
 function initVoiceUI(){
   const b=$('vLangBtn');if(b)b.textContent=S.voiceLang==='en-US'?'EN':'中';
   syncVoiceChatBtn();
@@ -472,7 +502,7 @@ function renderSteps(){
 }
 function chunkCard(i,showTag=true){
   const c=D.chunks[i];
-  return `<div class="card chunk"><div class="chunk-top"><div><div class="chunk-en">${c[0]}</div><div class="chunk-zh">${c[1]}</div></div>${showTag?`<span class="tag">${c[2]}</span>`:''}</div><div class="chunk-act"><button class="icon-btn" onclick="speak('${c[0].replace(/'/g,"\\'")}')">♫ 听</button><button class="icon-btn alt" onclick="shadow('${c[0].replace(/'/g,"\\'")}')">◉ 跟读</button>${S.saved.includes(i)?'<span class="tag pink" style="align-self:center">已收藏</span>':`<button class="icon-btn mint" onclick="S.saved.push(${i});save();renderToday();renderBank();toast('收进句库啦 ♥')">＋ 收藏</button>`}</div></div>`;
+  return `<div class="card chunk"><div class="chunk-top"><div><div class="chunk-en">${c[0]}</div><div class="chunk-zh">${c[1]}</div></div>${showTag?`<span class="tag">${c[2]}</span>`:''}</div><div class="chunk-act"><button class="icon-btn" onclick="speak('${jsStr(c[0])}')">♫ 听</button><button class="icon-btn alt" onclick="shadow('${jsStr(c[0])}')">◉ 跟读</button>${S.saved.includes(i)?'<span class="tag pink" style="align-self:center">已收藏</span>':`<button class="icon-btn mint" onclick="S.saved.push(${i});save();renderToday();renderBank();toast('收进句库啦 ♥')">＋ 收藏</button>`}</div></div>`;
 }
 function renderToday(){
   renderPhase();renderSteps();renderMyWordCount();renderMyWordsBox();
@@ -655,14 +685,14 @@ function matchRequest(sc,val){
 }
 
 function startFreeChat(topicIdx){
-  freeMode=true;chatStep=0;chatLog=[];$('chatBody').innerHTML='';
+  freeMode=true;chatNavToken++;chatStep=0;chatLog=[];$('chatBody').innerHTML='';typing(false);listenStop(false);
   chatCtx={thing:'',time:'',num:'',lastIntent:'',turn:0,topic:0,used:{},branch:null};
   const idx=topicIdx===undefined?Math.floor(Math.random()*D.freeTopics.length):topicIdx%D.freeTopics.length;
   chatCtx.topic=idx;
   const t=D.freeTopics[idx];
   $('chatTitle').textContent='小桃 · 随便聊';
   $('chatSub').textContent='不设剧本 · 你说什么她都接得住';
-  $('rescueRow').innerHTML=D.rescue.slice(0,4).map(r=>`<button class="rescue" onclick="$('chatInput').value='${r}';sendChat()">${r}</button>`).join('')+
+  $('rescueRow').innerHTML=D.rescue.slice(0,4).map(r=>`<button class="rescue" onclick="$('chatInput').value='${jsStr(r)}';sendChat()">${r}</button>`).join('')+
     '<button class="rescue" style="background:var(--pink-pale);color:var(--pink2);border-color:var(--pink-line)" onclick="nextFreeTopic()">↻ 换个话题</button>'+
     `<button class="rescue" style="background:var(--mint-pale);color:#2E9C88;border-color:#CDEEE6" onclick="$('chatInput').value='${jsStr(t.seed[0])}';sendChat()">试着说这句</button>`;
   renderScenes();
@@ -699,18 +729,19 @@ function typing(on){
   $('chatBody').scrollTop=$('chatBody').scrollHeight;
 }
 function startScene(id,autoSpeak){
-  freeMode=false;chatCtx={thing:'',time:'',num:'',lastIntent:'',turn:0,topic:0,used:{},branch:null};
-  curScene=id;chatStep=0;chatLog=[];$('chatBody').innerHTML='';
+  freeMode=false;chatNavToken++;chatCtx={thing:'',time:'',num:'',lastIntent:'',turn:0,topic:0,used:{},branch:null};
+  curScene=id;chatStep=0;chatLog=[];$('chatBody').innerHTML='';typing(false);listenStop(false);
   const s=D.scenarios.find(x=>x.id===id);
   $('chatTitle').textContent='小桃 · '+s.who+'（'+s.place+'）';
   $('chatSub').textContent='接得住你的话，也办得成这件事';
-  $('rescueRow').innerHTML=D.rescue.map(r=>`<button class="rescue" onclick="$('chatInput').value='${r}';sendChat()">${r}</button>`).join('');
+  $('rescueRow').innerHTML=D.rescue.map(r=>`<button class="rescue" onclick="$('chatInput').value='${jsStr(r)}';sendChat()">${r}</button>`).join('');
   renderScenes();
   const first=s.turns[0];
   pushMsg('ai',first[0],first[1],true);lastAi=first[0];
   if(autoSpeak)speak(first[0]);
   toast('已切换到「'+s.place+'」，小桃会接话，也会陪你把事办完 ♥');
 }
+let chatNavToken=0;
 function sendChat(){
   const inp=$('chatInput'),val=inp.value.trim();if(!val)return;
   if(isZh(val)){
@@ -718,34 +749,31 @@ function sendChat(){
     toast('先把中文变成英文，再发给小桃 ♥');
     return;
   }
-  inp.value='';pushMsg('me',val);S.spokenTotal=(S.spokenTotal||0)+1;save();
-  const s=D.scenarios.find(x=>x.id===curScene);
-  if(/again|slow|repeat|pardon|moment|catch that|write it down/i.test(val)){
-    typing(true);
-    setTimeout(()=>{typing(false);const t=lastAiTurn(s);pushMsg('ai',t[0],t[1],true);speak(t[0],0.76);toast('小桃放慢了语速，再说一遍给你听～');},420);
-    return;
-  }
-  const req=matchRequest(s,val);
-  if(req){
-    typing(true);
-    setTimeout(()=>{typing(false);pushMsg('ai',req.en,req.zh,true);lastAi=req.en;speak(req.en);},420);
-    return;
-  }
-  const intent=detectIntent(val);
-  const scriptMode=(intent==='agree'||intent==='thanks'||intent==='sorry'||intent==='repeat')&&BACKCHANNEL_RE.test(val.trim().replace(/[.!?]+$/,''));
+  inp.value='';pushMsg('me',val);S.spokenTotal=(S.spokenTotal||0)+1;bumpDaily('spoken');save();
+  const navToken=++chatNavToken;
   typing(true);
   setTimeout(()=>{
+    if(navToken!==chatNavToken)return;
     typing(false);
     if(freeMode){
       const r=replyTo(val);
       pushMsg('ai',r.en,r.zh,false);lastAi=r.en;speak(r.en);
       return;
     }
+    const s=D.scenarios.find(x=>x.id===curScene);
+    if(/again|slow|repeat|pardon|moment|catch that|write it down/i.test(val)){
+      const t=lastAiTurn(s);pushMsg('ai',t[0],t[1],true);lastAi=t[0];speak(t[0],0.76);toast('小桃放慢了语速，再说一遍给你听～');return;
+    }
+    const req=matchRequest(s,val);
+    if(req){pushMsg('ai',req.en,req.zh,true);lastAi=req.en;speak(req.en);return;}
+    const intent=detectIntent(val);
+    const scriptMode=(intent==='agree'||intent==='thanks'||intent==='sorry'||intent==='repeat')&&BACKCHANNEL_RE.test(val.trim().replace(/[.!?]+$/,''));
     const advance=()=>{
       if(chatStep>=sceneTotal(s)){
         if(!S.doneScenarios.includes(s.id))S.doneScenarios.push(s.id);
         if(s.unlock&&!S.abilities.includes(s.unlock))S.abilities.push(s.unlock);
-        save();renderToday();renderScenes();renderMap();renderMiniReview();
+        bumpDaily('scenarios');
+        save();renderToday();renderScenes();renderMap();renderMiniReview();renderGrowth();
         toast('演习完成！解锁能力「'+s.unlock+'」♥ 点「结束」看反馈');
       }
     };
@@ -819,17 +847,18 @@ let reviewFlipped=false;
 function renderReview(){
   const q=dueQueue();
   if(!q.length){$('reviewCard').innerHTML='<div class="empty">今天都复习完啦，去演一个新场景吧 ♥</div>';return;}
+  const pos=(S.reviewed%q.length)+1;
   const k=q[S.reviewed%q.length],c=itemByKey(k);
   if(!c){$('reviewCard').innerHTML='<div class="empty">今天都复习完啦 ♥</div>';return;}
   if(!reviewFlipped){
-    $('reviewCard').innerHTML=`<span class="tag pink">${c.tag} · 主动回忆 ${S.reviewed+1} / ${q.length}</span>
+    $('reviewCard').innerHTML=`<span class="tag pink">${c.tag} · 主动回忆 ${pos} / ${q.length}</span>
       <div style="font-size:15px;font-weight:700;margin:10px 0 4px">${esc(c.zh)}</div>
       <div class="recall-hint">先别翻面：看着中文，在心里或出声把英文说出来，再核对 ♥</div>
       <div class="btn-row"><button class="btn btn-primary btn-sm" onclick="reviewFlipped=true;renderReview();renderMiniReview();speakItem(${keyArg(k)},0.82)">说好了，翻面核对 →</button>
       <button class="btn btn-white btn-sm" onclick="speakItem(${keyArg(k)},0.7)">♫ 给点声音提示</button></div>`;
     return;
   }
-  $('reviewCard').innerHTML=`<span class="tag pink">${c.tag} · 核对 ${S.reviewed+1} / ${q.length}</span><div class="en">${esc(c.en)}</div><div class="zh">${esc(c.zh)}</div>
+  $('reviewCard').innerHTML=`<span class="tag pink">${c.tag} · 核对 ${pos} / ${q.length}</span><div class="en">${esc(c.en)}</div><div class="zh">${esc(c.zh)}</div>
     <div class="btn-row"><button class="btn btn-white btn-sm" onclick="speak('${jsStr(c.en)}',0.78)">♫ 慢速听</button>
     <button class="btn btn-primary btn-sm" onclick="rateReview(${keyArg(k)},'good')">说得出来 ♥</button>
     <button class="btn btn-soft btn-sm" onclick="rateReview(${keyArg(k)},'hard')">有点卡</button>
@@ -840,7 +869,7 @@ function rateReview(k,level){
   const step=[1,3,7,21];
   let interval=level==='again'?0:(level==='hard'?1:step[Math.min(old.reps,step.length-1)]);
   S.srs[k]={interval,reps:level==='good'?old.reps+1:Math.max(0,old.reps-1),due:Date.now()+(interval?interval*86400000:600000)};
-  S.reviewed++;reviewFlipped=false;save();renderReview();renderMiniReview();
+  S.reviewed++;bumpDaily('reviewed');reviewFlipped=false;save();renderReview();renderMiniReview();
   toast(level==='good'?'太棒了！'+ (interval?interval+' 天后再见':'稍后再见')+' ♥':(level==='hard'?'明天再巩固一次～':'待会儿再来一次～'));
 }
 function renderMiniReview(){
@@ -952,7 +981,7 @@ function checkWriting(){
   const raw=$('writeInput').value.trim(),e=D.emails[curTopic];
   const r=reviewWriting(raw,e);
   writeState.checks++;writeState.lastRaw=raw;writeState.polished=r.polish||'';writeState.good=r.level==='great';
-  S.writtenTotal=(S.writtenTotal||0)+1;save();renderWriteTask();
+  S.writtenTotal=(S.writtenTotal||0)+1;bumpDaily('written');save();renderWriteTask();
   renderWritingFeedback(r);
   if(r.level==='great')toast('写对了！点「把我写的发给 AI」试试 ♥');
 }
@@ -985,7 +1014,7 @@ function renderMap(){
   $('mapCount').textContent=n+' / '+D.abilities.length;
   $('abilityCount').textContent=n;
   $('abilityBar').style.width=Math.round(n/D.abilities.length*100)+'%';
-  $('abilityGrid').innerHTML=D.abilities.map(a=>`<div class="card ability ${S.abilities.includes(a.t)?'':'locked'}" onclick="toast('${S.abilities.includes(a.t)?'已点亮：'+a.t:'在场景演习里完成对应任务，就会点亮这项能力 ♥'}')"><div class="ability-top"><span class="tag ${a.cat==='工作'?'lav':(a.cat==='基础'?'butter':'pink')}">${a.cat}</span><span class="check">${S.abilities.includes(a.t)?'✓':'·'}</span></div><b>${a.t}</b><small>${a.d}</small></div>`).join('');
+  $('abilityGrid').innerHTML=D.abilities.map(a=>`<div class="card ability ${S.abilities.includes(a.t)?'':'locked'}" onclick="toast('${jsStr(S.abilities.includes(a.t)?'已点亮：'+a.t:'在场景演习里完成对应任务，就会点亮这项能力 ♥')}')"><div class="ability-top"><span class="tag ${a.cat==='工作'?'lav':(a.cat==='基础'?'butter':'pink')}">${a.cat}</span><span class="check">${S.abilities.includes(a.t)?'✓':'·'}</span></div><b>${a.t}</b><small>${a.d}</small></div>`).join('');
 }
 let chunkFilter='全部';
 function renderBank(){
@@ -1000,7 +1029,7 @@ renderMap();renderBank();
 /* ============ 2 分钟保底 / 备份 ============ */
 function openMini(){
   openModal(`<button class="mclose" onclick="closeM()">×</button><h3>2 分钟保底模式 ♥</h3><p class="msub">今天太累也没关系，读三句就算完成，连续天数永不清零</p>
-    ${D.chunks.slice(0,3).map(c=>`<div class="fline">${c[1]}<b>${c[0]}</b><button class="icon-btn" style="margin-top:6px" onclick="speak('${c[0].replace(/'/g,"\\'")}')">♫ 听我读</button></div>`).join('')}
+    ${D.chunks.slice(0,3).map(c=>`<div class="fline">${c[1]}<b>${c[0]}</b><button class="icon-btn" style="margin-top:6px" onclick="speak('${jsStr(c[0])}')">♫ 听我读</button></div>`).join('')}
     <button class="btn btn-primary" style="width:100%;margin-top:8px" onclick="closeM();if(!S.doneSteps.includes(1))S.doneSteps.push(1);save();renderSteps();toast('今天也算完成啦，好好休息 ♥')">我读完啦，今天完成</button>`);
 }
 function exportData(){
@@ -1011,13 +1040,64 @@ function exportData(){
 function importData(e){
   const f=e.target.files[0];if(!f)return;
   const r=new FileReader();
-  r.onload=()=>{try{const o=JSON.parse(r.result);if(!o||typeof o!=='object')throw 0;S=Object.assign(load(),o);save();location.reload();}catch(err){toast('备份文件格式不对哦');}};
+  r.onload=()=>{
+    try{
+      const o=JSON.parse(r.result);
+      if(!o||typeof o!=='object'||Array.isArray(o))throw 0;
+      const base=load(),safe={};
+      for(const k of Object.keys(base))if(o[k]!==undefined)safe[k]=o[k];
+      ['doneScenarios','abilities','saved','myWords'].forEach(k=>{if(!Array.isArray(safe[k]))delete safe[k];});
+      ['srs','daily'].forEach(k=>{if(safe[k]&&(typeof safe[k]!=='object'||Array.isArray(safe[k])))delete safe[k];});
+      if(safe.daily)for(const [d,v] of Object.entries(safe.daily))if(!v||typeof v!=='object')delete safe.daily[d];
+      S=Object.assign(base,safe);
+      if(S.date!==todayStr()){S.date=todayStr();S.doneSteps=[];S.reviewed=0;}
+      save();location.reload();
+    }catch(err){toast('备份文件格式不对哦');}
+  };
   r.readAsText(f);
 }
+/* ============ 每日成长曲线 ============ */
+function bumpDaily(field){
+  S.daily=S.daily||{};
+  const d=todayStr(),row=S.daily[d]||(S.daily[d]={spoken:0,written:0,scenarios:0,reviewed:0});
+  row[field]=(row[field]||0)+1;
+  renderGrowth();
+}
+function growthDays(n=14){
+  const out=[],base=new Date();
+  for(let i=n-1;i>=0;i--){
+    const d=new Date(base.getFullYear(),base.getMonth(),base.getDate()-i);
+    const key=d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();
+    const row=(S.daily||{})[key]||{};
+    out.push({key,day:d.getDate(),spoken:row.spoken||0,written:row.written||0,scenarios:row.scenarios||0,reviewed:row.reviewed||0});
+  }
+  return out;
+}
+function renderGrowth(){
+  const box=$('growthCard');if(!box)return;
+  const days=growthDays(14),max=Math.max(1,...days.map(d=>d.spoken));
+  const totals=days.reduce((a,d)=>({spoken:a.spoken+d.spoken,written:a.written+d.written,scenarios:a.scenarios+d.scenarios,reviewed:a.reviewed+d.reviewed}),{spoken:0,written:0,scenarios:0,reviewed:0});
+  const W=320,H=104,left=8,right=8,top=12,bottom=24,step=(W-left-right)/days.length,bw=Math.max(6,step-6);
+  const chart=days.map((d,i)=>{
+    const x=left+i*step+(step-bw)/2;
+    const h=d.spoken?Math.max(5,Math.round((H-top-bottom)*d.spoken/max)):2;
+    const y=H-bottom-h;
+    const isToday=i===days.length-1;
+    return `<rect x="${x.toFixed(1)}" y="${y}" width="${bw.toFixed(1)}" height="${h}" rx="3" fill="${d.spoken?(isToday?'var(--pink2)':'var(--pink)'):'var(--line)'}"/>`+
+      (d.spoken?`<text x="${(x+bw/2).toFixed(1)}" y="${y-3}" text-anchor="middle" font-size="8" fill="var(--pink2)" font-weight="700">${d.spoken}</text>`:'')+
+      (i%2===0||isToday?`<text x="${(x+bw/2).toFixed(1)}" y="${H-7}" text-anchor="middle" font-size="8" fill="var(--muted)">${d.day}</text>`:'');
+  }).join('');
+  box.innerHTML=`<div style="display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin-bottom:9px">
+      <span>近 14 天开口 <b style="color:var(--pink2)">${totals.spoken}</b> 句</span>
+      <span>自己写 <b style="color:var(--pink2)">${totals.written}</b> 句</span>
+      <span>完成 <b style="color:var(--pink2)">${totals.scenarios}</b> 个场景</span>
+      <span>复习 <b style="color:var(--pink2)">${totals.reviewed}</b> 次</span></div>
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block" role="img" aria-label="近 14 天每日开口句数">
+      <line x1="${left}" y1="${H-bottom}" x2="${W-right}" y2="${H-bottom}" stroke="var(--line)" stroke-width="1"/>
+      ${chart}</svg>
+    <div style="font-size:11px;color:var(--muted);margin-top:6px">${totals.spoken?'每根柱子是你当天真正说出口的句数，断一天也不会清零 ♥':'今天开第一次口，这条曲线就开始长啦 ♥'}</div>`;
+}
 /* ============ 听力材料库与磨耳朵连播 ============ */
-let listenState={items:[],title:'',rate:0.92,blind:false,idx:0,playing:false,token:0,timer:null};
-let listenAudio=null,listenSpeakToken=0;
-let listenTab='今日磨耳朵',listenBlind=false,listenOpenId='';
 function listenSpeak(text,rate,done){
   const my=++listenSpeakToken;
   const clean=normalize(text||'');
@@ -1176,7 +1256,7 @@ function renderListen(){
           ${open?`<div style="margin-top:10px">
             ${listenBlind?'<div class="fline" style="color:var(--muted)">盲听中：先纯听，再关闭盲听看全文 ♥</div>':`<div class="fline" style="line-height:1.75;font-size:12px">${esc(g.full)}</div>`}
             <div style="font-size:11px;font-weight:700;color:var(--pink2);margin:9px 0 5px">逐句听 / 跟读</div>
-            ${g.items.map((x,i)=>`<div class="fline" style="margin-bottom:5px">${listenBlind?'••••••••':esc(x)} <button class="icon-btn" style="padding:2px 7px" onclick="listenSpeakAt('文章','${g.id}',${i})">♫</button><button class="icon-btn alt" style="padding:2px 7px" onclick="shadow(listenGroup('文章').find(y=>y.id==='${g.id}').items[${i}])">◉</button></div>`).join('')}
+            ${g.items.map((x,i)=>`<div class="fline" style="margin-bottom:5px">${listenBlind?'••••••••':esc(x)} <button class="icon-btn" style="padding:2px 7px" onclick="listenSpeakAt('文章','${g.id}',${i})">♫</button>${listenBlind?'':`<button class="icon-btn alt" style="padding:2px 7px" onclick="shadow(listenGroup('文章').find(y=>y.id==='${g.id}').items[${i}])">◉</button>`}</div>`).join('')}
             <div class="safe-note" style="margin-top:8px">${esc(g.zh)}</div>
             ${g.words?`<div style="font-size:11px;color:var(--pink2);font-weight:700;margin-top:8px">重点语块：${g.words.map(esc).join(' · ')}</div>`:''}
           </div>`:''}
@@ -1196,13 +1276,13 @@ function renderListen(){
         <button class="btn btn-white btn-sm" onclick="listenPlay(listenGroup(listenTab).find(x=>x.id==='${g.id}').items,'${jsStr(g.title)} · 慢速',0.78,listenBlind)">🐢 慢速</button>
         <button class="icon-btn" onclick="listenOpenId=listenOpenId==='${g.id}'?'':'${g.id}';renderListen()">${open?'收起':'逐句'}</button>
       </div>
-      ${open?`<div style="margin-top:10px">${g.items.map((x,i)=>`<div class="fline" style="margin-bottom:5px">${listenBlind?'••••••••':esc(x)} <button class="icon-btn" style="padding:2px 7px" onclick="listenSpeakAt(listenTab,'${g.id}',${i})">♫</button><button class="icon-btn alt" style="padding:2px 7px" onclick="shadow(listenGroup(listenTab).find(y=>y.id==='${g.id}').items[${i}])">◉</button></div>`).join('')}
+      ${open?`<div style="margin-top:10px">${g.items.map((x,i)=>`<div class="fline" style="margin-bottom:5px">${listenBlind?'••••••••':esc(x)} <button class="icon-btn" style="padding:2px 7px" onclick="listenSpeakAt(listenTab,'${g.id}',${i})">♫</button>${listenBlind?'':`<button class="icon-btn alt" style="padding:2px 7px" onclick="shadow(listenGroup(listenTab).find(y=>y.id==='${g.id}').items[${i}])">◉</button>`}</div>`).join('')}
         ${g.zh?`<div class="safe-note" style="margin-top:8px">${esc(g.zh)}</div>`:''}
         ${g.words?`<div style="font-size:11px;color:var(--pink2);font-weight:700;margin-top:8px">重点语块：${g.words.map(esc).join(' · ')}</div>`:''}</div>`:''}
     </div>`;
   }).join('');
 }
-renderListen();
+renderListen();renderGrowth();
 loadVoices();initVoiceUI();
 if('speechSynthesis' in window){window.speechSynthesis.addEventListener('voiceschanged',loadVoices);setTimeout(loadVoices,1200);}
 if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));}

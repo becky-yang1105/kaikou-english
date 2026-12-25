@@ -65,7 +65,7 @@
         <div class="chat-head">
           <div class="ava">桃</div>
           <div><div class="nm" id="chatTitle">小桃 · 前台 Luna</div><div class="sb" id="chatSub">零羞耻练习场 · 不打断不纠错</div></div>
-          <div class="rt"><button class="mini" id="voiceChatBtn" onclick="toggleVoiceChat()">◎ 语音对话</button><button class="mini" id="vLangBtn" onclick="toggleVoiceLang()">EN</button><button class="mini" onclick="openVoice()">♫ 音色</button><button class="mini" onclick="finishChat()">结束</button></div>
+          <div class="rt"><button class="mini" id="voiceChatBtn" onclick="toggleVoiceChat()">◎ 语音对话</button><button class="mini" onclick="focusKeyboardDictation()">⌨ 听写</button><button class="mini" id="vLangBtn" onclick="toggleVoiceLang()">EN</button><button class="mini" id="voiceBtn" onclick="openVoice()">♫ 音色</button><button class="mini" onclick="finishChat()">结束</button></div>
         </div>
         <div class="chat-body" id="chatBody"></div>
         <div class="chat-foot">
@@ -135,7 +135,10 @@
 
     <!-- 我的 -->
     <section class="view" id="v-me">
-      <div class="sec" style="margin-top:2px"><h3><span class="heart">♥</span> 今日必复习</h3><small>听后复述，不刷选择题</small></div>
+      <div class="sec" style="margin-top:2px"><h3><span class="heart">♥</span> 我的成长曲线</h3><small>每天开口，看得见的进步</small></div>
+      <div class="card" style="padding:13px 14px" id="growthCard"></div>
+
+      <div class="sec"><h3><span class="heart">♥</span> 今日必复习</h3><small>先看中文说英文，再翻面核对</small></div>
       <div class="review" id="reviewCard"></div>
 
       <div class="sec"><h3><span class="heart">♥</span> 我卡过的词</h3><small>只长出来的，不硬塞</small></div>
