@@ -129,13 +129,13 @@ button{cursor:pointer;border:none;background:none}
 .helpbar{display:flex;gap:5px;margin-top:6px;flex-wrap:wrap}
 .helpbar button{padding:2px 7px;border-radius:7px;background:var(--soft);border:1px solid var(--line);color:var(--ink2);font-size:10px;font-weight:700}
 .helpbar button:active{background:var(--pink-pale);color:var(--pink2)}
-.help-input{width:100%;padding:10px 12px;border:1px solid var(--pink-line);border-radius:12px;background:var(--soft);outline:none;font-size:13px}
+.help-input{width:100%;padding:10px 12px;border:1px solid var(--pink-line);border-radius:12px;background:var(--soft);outline:none;font-size:16px}
 .help-input:focus{border-color:var(--pink);background:#fff}
 .help-tiers{margin-top:10px}
 .word-card{padding:10px 12px;border-radius:12px;background:var(--soft);border:1px solid var(--line);margin-bottom:7px}
 .word-card .en{font-size:13px;font-weight:700;color:var(--ink);margin-top:2px}
 .inrow{display:flex;gap:7px}
-.inrow input{flex:1;min-width:0;padding:10px 12px;border:1px solid var(--pink-line);border-radius:12px;background:var(--soft);outline:none;font-size:13px}
+.inrow input{flex:1;min-width:0;padding:10px 12px;border:1px solid var(--pink-line);border-radius:12px;background:var(--soft);outline:none;font-size:16px}
 .inrow input:focus{border-color:var(--pink);background:#fff}
 .send{width:42px;height:42px;border-radius:12px;background:var(--pink);color:#fff;display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .scene-row{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;margin-bottom:10px}
@@ -148,7 +148,7 @@ button{cursor:pointer;border:none;background:none}
 .topic-row{display:flex;gap:6px;overflow-x:auto;margin-bottom:10px}
 .topic{flex-shrink:0;padding:6px 11px;border-radius:99px;border:1px solid var(--line);background:#fff;font-size:11px;font-weight:600;color:var(--ink2)}
 .topic.active{background:var(--pink);color:#fff;border-color:var(--pink)}
-textarea.draft{width:100%;min-height:80px;padding:11px 12px;border:1px solid var(--pink-line);border-radius:13px;background:var(--soft);resize:vertical;outline:none;font-size:13px}
+textarea.draft{width:100%;min-height:80px;padding:11px 12px;border:1px solid var(--pink-line);border-radius:13px;background:var(--soft);resize:vertical;outline:none;font-size:16px}
 .tier{padding:11px 13px;border:1px solid var(--line);border-radius:14px;background:var(--soft);margin-bottom:8px}
 .tier-head{display:flex;align-items:center;gap:7px;margin-bottom:5px}
 .badge{font-size:10px;font-weight:700;padding:2px 8px;border-radius:99px}

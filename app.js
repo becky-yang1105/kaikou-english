@@ -57,11 +57,16 @@ cloudAudio.setAttribute('playsinline','');
 cloudAudio.preload='auto';
 let audioUnlocked=false;
 function unlockAudio(){
-  if(audioUnlocked)return;audioUnlocked=true;
-  try{cloudAudio.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';cloudAudio.play().catch(()=>{});}catch(e){}
+  if(audioUnlocked)return;
+  try{
+    cloudAudio.src='data:audio/wav;base64,UklGRoQJAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YWAJAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIA=';
+    const p=cloudAudio.play();
+    if(p&&typeof p.then==='function')p.then(()=>{audioUnlocked=true;}).catch(()=>{});
+    else audioUnlocked=true;
+  }catch(e){}
 }
-document.addEventListener('touchstart',unlockAudio,{once:true,passive:true});
-document.addEventListener('click',unlockAudio,{once:true});
+document.addEventListener('touchstart',unlockAudio,{passive:true});
+document.addEventListener('click',unlockAudio);
 function voiceQuality(v){
   const n=(v&&v.name)||'';
   if(/Premium/i.test(n))return {tag:'高级',score:160};
@@ -1135,9 +1140,10 @@ function listenSpeak(text,rate,done){
     'https://fanyi.baidu.com/gettts?lan=en&text='+encodeURIComponent(clean)+'&spd='+(rate<0.85?2:3)+'&source=web',
     'https://dict.youdao.com/dictvoice?audio='+encodeURIComponent(clean)+'&type=2'
   ];
-  const a=new Audio();
-  a.setAttribute('playsinline','');
-  a.preload='auto';
+  // iOS 只放行「首次手势里播放过的那个 Audio 元素」，新 new Audio() 在定时器里会被自动播放策略拦截
+  const a=isIOS?cloudAudio:new Audio();
+  if(a!==cloudAudio){a.setAttribute('playsinline','');a.preload='auto';}
+  else a.pause();
   listenAudio=a;
   const tryUrl=i=>{
     if(my!==listenSpeakToken)return;
@@ -1163,7 +1169,7 @@ function listenStop(rerender=true){
   clearTimeout(listenState.timer);
   try{window.speechSynthesis&&window.speechSynthesis.cancel();}catch(e){}
   try{cloudAudio.pause();}catch(e){}
-  try{if(listenAudio){listenAudio.pause();listenAudio.onended=null;listenAudio.onerror=null;listenAudio=null;}}catch(e){}
+  try{if(listenAudio){listenAudio.pause();listenAudio.onended=null;listenAudio.onerror=null;listenAudio.onplaying=null;listenAudio=null;}}catch(e){}
   if(rerender)renderListen();
 }
 function listenPlay(items,title,rate=listenState.rate||0.92,blind=false){
