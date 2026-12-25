@@ -28,6 +28,7 @@
     <!-- 今日 -->
     <section class="view active" id="v-today">
       <div class="hero">
+        <div class="fun-petals" id="funPetals"></div>
         <div class="hero-txt">
           <span class="hero-k" id="heroK">今日场景 · 酒店入住</span>
           <h2 id="heroTitle">今天 15 分钟，全和 AI 练</h2>
@@ -37,6 +38,7 @@
             <button class="btn btn-white" onclick="go('mail')">练一封邮件</button>
             <button class="btn btn-soft" onclick="go('listen');startDailyListen()">♫ 磨耳朵</button>
           </div>
+          <div class="fun-daily" id="funDailyLine"></div>
         </div>
         <div class="hero-art" id="heroTaoSlot"></div>
       </div>
@@ -61,6 +63,16 @@
 
       <div class="sec"><h3><span class="heart">♥</span> 今日 5 个语块</h3><small>先听后读，读三遍</small></div>
       <div class="chunk-list" id="todayChunks"></div>
+
+      <div class="sec"><h3><span class="heart">♥</span> 小桃游乐角</h3><small>边玩边记，2 分钟也好</small></div>
+      <div class="card fun-game" id="funGame">
+        <div class="fun-game-head"><b>🎮 今日小游戏</b><small>玩完就开练</small></div>
+        <div class="fun-tabs">
+          <button class="fun-tab on" data-g="match" onclick="KAIKOU_FUN.switchGame('match')">🍑 语块翻翻乐</button>
+          <button class="fun-tab" data-g="quiz" onclick="KAIKOU_FUN.switchGame('quiz')">♫ 听音选句</button>
+        </div>
+        <div id="funGameBody"></div>
+      </div>
     </section>
 
     <!-- 演习 -->
@@ -161,6 +173,9 @@
       <div class="sec" style="margin-top:2px"><h3><span class="heart">♥</span> 我的成长曲线</h3><small>每天开口，看得见的进步</small></div>
       <div class="card" style="padding:13px 14px" id="growthCard"></div>
 
+      <div class="sec"><h3><span class="heart">♥</span> 我的贴纸墙</h3><small>演完一个场景就收下一枚</small></div>
+      <div class="card fun-game" id="funWall"></div>
+
       <div class="sec"><h3><span class="heart">♥</span> 今日必复习</h3><small>先看中文说英文，再翻面核对</small></div>
       <div class="review" id="reviewCard"></div>
 
@@ -208,5 +223,6 @@
 <script src="data.js"></script>
 <script src="visual.js"></script>
 <script src="app.js"></script>
+<script src="fun.js"></script>
 </body>
 </html>

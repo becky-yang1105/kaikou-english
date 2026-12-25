@@ -18,7 +18,7 @@ function go(v){
   document.querySelectorAll('.view').forEach(x=>x.classList.toggle('active',x.id==='v-'+v));
   document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x.dataset.v===v));
   window.scrollTo({top:0,behavior:'smooth'});
-  if(v==='me'){renderBank();renderReview();renderMyWordsBox();renderGrowth();}
+  if(v==='me'){renderBank();renderReview();renderMyWordsBox();renderGrowth();if(window.KAIKOU_FUN)window.KAIKOU_FUN.renderWall();}
   if(v==='map')renderMap();
 }
 document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>go(b.dataset.v));
