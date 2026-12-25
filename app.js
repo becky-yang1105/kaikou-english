@@ -54,6 +54,7 @@ let listenTab='今日磨耳朵',listenBlind=false,listenOpenId='';
 const isIOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const cloudAudio=new Audio();
 cloudAudio.setAttribute('playsinline','');
+cloudAudio.referrerPolicy='no-referrer';
 cloudAudio.preload='auto';
 let audioUnlocked=false;
 function unlockAudio(){
@@ -1142,7 +1143,7 @@ function listenSpeak(text,rate,done){
   ];
   // iOS 只放行「首次手势里播放过的那个 Audio 元素」，新 new Audio() 在定时器里会被自动播放策略拦截
   const a=isIOS?cloudAudio:new Audio();
-  if(a!==cloudAudio){a.setAttribute('playsinline','');a.preload='auto';}
+  if(a!==cloudAudio){a.setAttribute('playsinline','');a.referrerPolicy='no-referrer';a.preload='auto';}
   else a.pause();
   listenAudio=a;
   const tryUrl=i=>{
