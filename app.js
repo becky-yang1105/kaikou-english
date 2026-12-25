@@ -2,6 +2,7 @@ const D=window.KAIKOU, $=id=>document.getElementById(id);
 const KEY='kaikou_v1';
 const todayStr=()=>{const d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();};
 let S=load();
+window.KAIKOU_APP={get state(){return S;}};
 function load(){
   let s={date:todayStr(),doneScenarios:[],abilities:['开口说第一句英文','点一杯咖啡','餐厅点餐买单','发一条英文消息','用救命句活下来'],saved:[],myWords:[],srs:{},doneSteps:[],spokenTotal:0,daily:{},days:12,voiceMode:'cloud',chosenVoice:'',voiceManual:false,voiceLang:'en-US',topic:0,reviewed:0,pendingPhrase:''};
   try{const r=JSON.parse(localStorage.getItem(KEY)||'null');if(r)s=Object.assign(s,r);}catch(e){}
@@ -301,7 +302,7 @@ function startRecog(){
     toast('语音启动失败，试试键盘麦克风听写～');voiceGuide();return false;
   }
 }
-function toggleMic(){if(recording||starting)stopRecog();else startRecog();}
+function toggleMic(){if(window.KAIKOU_VISUAL)window.KAIKOU_VISUAL.setTaoMood('listen');if(recording||starting)stopRecog();else startRecog();}
 function syncVoiceChatBtn(){
   const b=$('voiceChatBtn');
   if(b){b.classList.toggle('on',voiceAuto);b.textContent=voiceAuto?'● 语音中':'◎ 语音对话';}
@@ -382,6 +383,7 @@ function renderMyWordsBox(){
     :'<div class="empty" style="padding:10px">和小桃聊天时点「这句怎么说」，卡过的词会自动长在这里 ♥</div>';
 }
 function openHelp(prefill=''){
+  if(window.KAIKOU_VISUAL)window.KAIKOU_VISUAL.setTaoMood('cheer');
   const quick=(D.helpQuick||[]).map(q=>`<button class="rescue" onclick="helpLook('${jsStr(q)}')">${q}</button>`).join('');
   openModal(`<button class="mclose" onclick="closeM()">×</button><h3>这句怎么用英文说？♥</h3>
     <p class="msub">写中文，小桃给「能懂 / 自然 / 地道」三档，点一下直接发出去，还会自动收进词卡</p>
@@ -670,6 +672,7 @@ function matchRequest(sc,val){
   const rules=(D.requestRules||[]).filter(r=>(r.scenes||[]).includes(sc.id));
   for(const r of rules){
     if(isNegativeReply(val)&&!r.allowNo)continue;
+    if(r.askOnly&&!/\b(do you have|do you offer|what|any|options|choices|can i get|is there)\b|\?/i.test(val))continue;
     if(!r.k.some(k=>low.includes(k)))continue;
     let key='yes',time=r.defaultTime||'';
     if(r.maxHour){
@@ -692,6 +695,7 @@ function startFreeChat(topicIdx){
   const t=D.freeTopics[idx];
   $('chatTitle').textContent='小桃 · 随便聊';
   $('chatSub').textContent='不设剧本 · 你说什么她都接得住';
+  if(window.KAIKOU_VISUAL){window.KAIKOU_VISUAL.setTaoMood('listen');window.KAIKOU_VISUAL.syncTheater(null);}
   $('rescueRow').innerHTML=D.rescue.slice(0,4).map(r=>`<button class="rescue" onclick="$('chatInput').value='${jsStr(r)}';sendChat()">${r}</button>`).join('')+
     '<button class="rescue" style="background:var(--pink-pale);color:var(--pink2);border-color:var(--pink-line)" onclick="nextFreeTopic()">↻ 换个话题</button>'+
     `<button class="rescue" style="background:var(--mint-pale);color:#2E9C88;border-color:#CDEEE6" onclick="$('chatInput').value='${jsStr(t.seed[0])}';sendChat()">试着说这句</button>`;
@@ -714,7 +718,8 @@ function renderScenes(){
 function pushMsg(who,en,zh,showZh){
   chatLog.push({who,en});
   const id='m'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-  const av=who==='ai'?'<div class="msg-av">桃</div>':'<div class="msg-av">我</div>';
+  const av=who==='ai'?`<div class="msg-av">${window.KAIKOU_VISUAL?window.KAIKOU_VISUAL.miniTao():'桃'}</div>`:'<div class="msg-av">我</div>';
+  if(who==='ai'&&window.KAIKOU_VISUAL)window.KAIKOU_VISUAL.setTaoMood('cheer');
   const play=`<button class="play" onclick="speak('${jsStr(en)}')">♫</button>`;
   const unsure=who==='me'?`<button class="play" onclick="markUnsure('${id}')">？</button>`:'';
   const help=who==='ai'?`<div class="helpbar"><button onclick="speak('${jsStr(en)}',0.72)">慢速</button><button onclick="saySimpler('${id}')">更简单</button><button onclick="toggleZh('${id}')">中文</button></div>`:'';
@@ -725,7 +730,8 @@ function pushMsg(who,en,zh,showZh){
 }
 function typing(on){
   const old=$('typingBox');if(old)old.remove();
-  if(on)$('chatBody').insertAdjacentHTML('beforeend',`<div id="typingBox" class="msg"><div class="msg-av">桃</div><div class="bubble typing"><i></i><i></i><i></i></div></div>`);
+  if(window.KAIKOU_VISUAL)window.KAIKOU_VISUAL.setTaoMood(on?'think':'listen');
+  if(on)$('chatBody').insertAdjacentHTML('beforeend',`<div id="typingBox" class="msg"><div class="msg-av">${window.KAIKOU_VISUAL?window.KAIKOU_VISUAL.miniTao():'桃'}</div><div class="bubble typing"><i></i><i></i><i></i></div></div>`);
   $('chatBody').scrollTop=$('chatBody').scrollHeight;
 }
 function startScene(id,autoSpeak){
@@ -734,6 +740,7 @@ function startScene(id,autoSpeak){
   const s=D.scenarios.find(x=>x.id===id);
   $('chatTitle').textContent='小桃 · '+s.who+'（'+s.place+'）';
   $('chatSub').textContent='接得住你的话，也办得成这件事';
+  if(window.KAIKOU_VISUAL){window.KAIKOU_VISUAL.setTaoMood('listen');window.KAIKOU_VISUAL.syncTheater(s);}
   $('rescueRow').innerHTML=D.rescue.map(r=>`<button class="rescue" onclick="$('chatInput').value='${jsStr(r)}';sendChat()">${r}</button>`).join('');
   renderScenes();
   const first=s.turns[0];
@@ -821,10 +828,12 @@ function finishChat(){
     </div>`;
   }).join('');
   openModal(`<button class="mclose" onclick="closeM()">×</button><h3>演习完成，你真棒 ♥</h3><p class="msub">${s.place} · 小桃全程没有打断你，也没有打一分</p>
+    ${window.KAIKOU_VISUAL?window.KAIKOU_VISUAL.celebrateHTML(s):''}
     <div class="safe-note" style="margin-bottom:12px"><b>累计说出口 ${S.spokenTotal||0} 句 · 已收 ${(S.myWords||[]).length} 张词卡</b>下面逐句对照，回听自己说的，再听更自然的版本；不打分，只让你看见进步</div>
     <div style="font-size:12px;font-weight:700;margin-bottom:7px">逐句复盘（${said.length} 句）</div>
     ${said.length?compare:'<div class="fline">还没开口，等下试一句就好～</div>'}
     <div class="btn-row"><button class="btn btn-primary btn-sm" onclick="closeM();startScene('${s.id}',true)">↻ 再演一遍</button><button class="btn btn-white btn-sm" onclick="closeM();go('me')">去主动回忆 ♥</button></div>`);
+  if(window.KAIKOU_VISUAL)window.KAIKOU_VISUAL.playCelebrate();
 }
 startScene(todayScenario().id,false);
 
@@ -1283,6 +1292,7 @@ function renderListen(){
   }).join('');
 }
 renderListen();renderGrowth();
+if(window.KAIKOU_VISUAL)window.KAIKOU_VISUAL.initVisual();
 loadVoices();initVoiceUI();
 if('speechSynthesis' in window){window.speechSynthesis.addEventListener('voiceschanged',loadVoices);setTimeout(loadVoices,1200);}
 if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));}

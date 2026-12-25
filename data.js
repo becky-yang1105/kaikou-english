@@ -741,7 +741,7 @@ window.KAIKOU.requestRules = [
    yesZh:'我帮您看一下，高楼层有一间更安静的空房，要换过去吗？'},
 
   /* 咖啡 / 餐饮 */
-  {id:'coffee_options',scenes:['s02'],allowNo:true,
+  {id:'coffee_options',scenes:['s02'],allowNo:true,askOnly:true,
    k:['hot or iced','iced','sugar','milk','size','large','small'],
    yes:'We have both hot and iced, in regular or large. Milk and sugar are free, so we can make it exactly how you like.',
    yesZh:'冷热都有，中杯大杯都可以，奶和糖免费，可以按您的喜好调。'},
